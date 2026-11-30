@@ -65,6 +65,7 @@ export async function me(ctx: RequestContext, r: Resources) {
         'mail_queues_enabled',
       ),
       'tenant_members.role',
+      'tenant_members.global_mail_assignee_filter',
       'tenant_members.capabilities',
       'tenant_members.access_profile_id',
       'ap.name as access_profile_name',

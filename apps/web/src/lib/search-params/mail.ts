@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { can, type MailboxRole } from '@apmail/shared';
 export const mailSearchSchema = z.object({
   view: z.enum(['folder', 'queue', 'label', 'search', 'drafts']).default('folder'),
   folderId: z.uuid().optional(),
@@ -38,3 +39,14 @@ export const mailSearchSchema = z.object({
   toName: z.string().max(120).optional(),
 });
 export type MailSearch = z.infer<typeof mailSearchSchema>;
+
+export function mailboxInitialAssignee(
+  search: Pick<MailSearch, 'assigned' | 'view'>,
+  mailbox: { box_type?: string; role?: MailboxRole | null } | undefined,
+  preference?: 'me' | 'any' | null,
+) {
+  if (search.assigned) return search.assigned;
+  if ((mailbox?.box_type ?? 'global') !== 'global' || !['folder', 'queue'].includes(search.view))
+    return 'any';
+  return preference ?? (can(mailbox?.role ?? null, 'assign_others') ? 'me' : 'any');
+}

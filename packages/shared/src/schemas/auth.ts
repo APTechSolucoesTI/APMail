@@ -85,8 +85,10 @@ export const mailboxAccessSchema = z.object({
   restrict_to_folders: z.boolean().default(false),
   folder_ids: z.array(z.uuid()).max(1000).default([]),
 });
+export const globalMailAssigneeFilterSchema = z.enum(['me', 'any']);
 export const memberAccessSchema = z.object({
   access_profile_id: z.uuid().nullable().optional(),
+  global_mail_assignee_filter: globalMailAssigneeFilterSchema.nullable().optional(),
   tenant_role: z.enum(['owner', 'admin', 'member', 'supervisor']),
   capabilities: capabilitiesSchema,
   mailbox_roles: z.array(mailboxAccessSchema).max(100),

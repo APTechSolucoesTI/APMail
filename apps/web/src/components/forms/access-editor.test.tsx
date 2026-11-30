@@ -111,6 +111,22 @@ describe('AccessEditor', () => {
     );
   });
 
+  it('permite ao administrador salvar Todos como filtro inicial de um usuário', async () => {
+    setup(null, 'user');
+    fireEvent.change(await screen.findByLabelText('Filtro inicial nas caixas globais'), {
+      target: { value: 'any' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Salvar permissões' }));
+    await waitFor(() =>
+      expect(api).toHaveBeenCalledWith(
+        '/members/user/access',
+        expect.objectContaining({
+          body: expect.objectContaining({ global_mail_assignee_filter: 'any' }),
+        }),
+      ),
+    );
+  });
+
   it('reconhece exceções pessoais sem ID de perfil e limita as opções ao acesso efetivo', async () => {
     setup(['mail', 'users.invite']);
     await screen.findByLabelText('Perfil de acesso');

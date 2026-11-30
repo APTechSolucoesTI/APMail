@@ -34,7 +34,15 @@ export async function requireMember(ctx: RequestContext, r: Resources, userId: s
   const c = requireTenant(ctx);
   const row = await r.db
     .selectFrom('tenant_members')
-    .select(['id', 'role', 'status', 'capabilities', 'access_profile_id', 'custom_permissions'])
+    .select([
+      'id',
+      'role',
+      'status',
+      'capabilities',
+      'access_profile_id',
+      'custom_permissions',
+      'global_mail_assignee_filter',
+    ])
     .where('tenant_id', '=', c.tenantId)
     .where('user_id', '=', userId)
     .where('status', '!=', 'removed')
@@ -441,6 +449,7 @@ export async function registerTenantRoutes(app: FastifyInstance, r: Resources) {
       tenant_role: member.role,
       access_profile_id: member.access_profile_id,
       capabilities: member.capabilities,
+      global_mail_assignee_filter: member.global_mail_assignee_filter,
       mailbox_roles: boxes.map((b) => ({
         ...b,
         restrict_to_folders: b.restrict_to_folders ?? false,
@@ -496,6 +505,7 @@ export async function registerTenantRoutes(app: FastifyInstance, r: Resources) {
         .set({
           role: b.tenant_role,
           access_profile_id: b.access_profile_id ?? null,
+          global_mail_assignee_filter: b.global_mail_assignee_filter,
           ...(member.access_profile_id !== (b.access_profile_id ?? null) ||
           member.role !== b.tenant_role
             ? { custom_permissions: null }
@@ -536,7 +546,11 @@ export async function registerTenantRoutes(app: FastifyInstance, r: Resources) {
         entityType: 'user',
         entityId: userId,
         metadata: {
-          before: { tenant_role: member.role, access_profile_id: member.access_profile_id },
+          before: {
+            tenant_role: member.role,
+            access_profile_id: member.access_profile_id,
+            global_mail_assignee_filter: member.global_mail_assignee_filter,
+          },
           after: b,
           profile_name: selectedProfile?.name ?? null,
         },

@@ -1327,6 +1327,7 @@ export interface TenantMembers {
    * Optional personal permission snapshot, isolated to this membership. NULL inherits the assigned profile/role.
    */
   custom_permissions: string[] | null;
+  global_mail_assignee_filter: 'me' | 'any' | null;
   id: Generated<string>;
   role: Generated<TenantRole>;
   status: Generated<MemberStatus>;

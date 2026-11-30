@@ -16,6 +16,7 @@ const result = spawnSync(
         'contacts.scope': "Generated<'tenant' | 'personal'>",
         'mailboxes.box_type': "Generated<'individual' | 'global' | 'transport'>",
         'thread_service_invitations.state': "Generated<'active' | 'completed' | 'revoked'>",
+        'tenant_members.global_mail_assignee_filter': "'me' | 'any' | null",
       },
     }),
   ],

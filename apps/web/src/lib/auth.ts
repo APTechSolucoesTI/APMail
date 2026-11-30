@@ -35,6 +35,7 @@ export type Me = {
     name: string;
     slug: string;
     mail_queues_enabled?: boolean;
+    global_mail_assignee_filter?: 'me' | 'any' | null;
     role: TenantRole;
     capabilities: string[];
     access_profile_id?: string | null;

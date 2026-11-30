@@ -76,7 +76,7 @@ export async function registerSuperAdmin(app: FastifyInstance, r: Resources) {
       { tenant_id } = z.object({ tenant_id: z.uuid() }).parse(req.query);
     const member = await r.db
       .selectFrom('tenant_members')
-      .select(['role', 'capabilities', 'access_profile_id'])
+      .select(['role', 'capabilities', 'access_profile_id', 'global_mail_assignee_filter'])
       .where('tenant_id', '=', tenant_id)
       .where('user_id', '=', id)
       .where('status', '!=', 'removed')
@@ -101,6 +101,7 @@ export async function registerSuperAdmin(app: FastifyInstance, r: Resources) {
       tenant_role: member.role,
       capabilities: member.capabilities,
       access_profile_id: member.access_profile_id,
+      global_mail_assignee_filter: member.global_mail_assignee_filter,
       mailbox_roles: roles,
     };
   });
@@ -147,6 +148,7 @@ export async function registerSuperAdmin(app: FastifyInstance, r: Resources) {
         .set({
           role: b.tenant_role,
           access_profile_id: b.access_profile_id ?? null,
+          global_mail_assignee_filter: b.global_mail_assignee_filter,
           ...(member.role !== b.tenant_role ||
           member.access_profile_id !== (b.access_profile_id ?? null)
             ? { custom_permissions: null }
@@ -181,6 +183,7 @@ export async function registerSuperAdmin(app: FastifyInstance, r: Resources) {
       user_id: id,
       tenant_role: b.tenant_role,
       capabilities: b.capabilities,
+      global_mail_assignee_filter: b.global_mail_assignee_filter,
       mailbox_ids: b.mailbox_roles.map((box) => box.mailbox_id),
     });
     return { ok: true };

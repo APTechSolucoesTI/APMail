@@ -5,7 +5,13 @@ import { useTenantId } from '@/lib/auth';
 import { useState } from 'react';
 import { z } from 'zod';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { emailSchema, ROLE_LABELS, type MailboxRole, type TenantRole } from '@apmail/shared';
+import {
+  emailSchema,
+  globalMailAssigneeFilterSchema,
+  ROLE_LABELS,
+  type MailboxRole,
+  type TenantRole,
+} from '@apmail/shared';
 import { SchemaForm } from './schema-form';
 import { api } from '@/lib/api';
 import { meQuery, type MailboxConfiguration as Mailbox } from '@/lib/auth';
@@ -18,6 +24,7 @@ type Access = {
   tenant_role: TenantRole;
   access_profile_id?: string | null;
   capabilities?: string[];
+  global_mail_assignee_filter?: 'me' | 'any' | null;
   mailbox_roles: ({ mailbox_id: string; role: MailboxRole | null } & FolderAccess)[];
 };
 export function AccessEditor({
@@ -132,16 +139,36 @@ function AccessForm({
       schema={z.object({
         tenant_role: z.string().min(1),
         ...(userId
-          ? {}
+          ? {
+              global_mail_assignee_filter: z
+                .union([globalMailAssigneeFilterSchema, z.literal('')])
+                .transform((value) => value || null),
+            }
           : { email: emailSchema, ...(!customActor ? { sender_mailbox_id: z.uuid() } : {}) }),
       })}
       defaults={{
         tenant_role: initialProfile ? 'profile:' + initialProfile.id : '',
+        global_mail_assignee_filter: initial.global_mail_assignee_filter ?? '',
         sender_mailbox_id:
           tenantSettings.data?.settings.default_invitation_mailbox_id ??
           boxes.data?.find((b) => b.status === 'active')?.id,
       }}
       fields={[
+        ...(userId
+          ? [
+              {
+                name: 'global_mail_assignee_filter',
+                label: 'Filtro inicial nas caixas globais',
+                type: 'select' as const,
+                options: [
+                  { value: '', label: 'Padrão do perfil' },
+                  { value: 'me', label: 'Minhas conversas' },
+                  { value: 'any', label: 'Todos' },
+                ],
+                help: 'Define o filtro ao abrir a caixa. O usuário pode trocar o filtro durante a consulta.',
+              },
+            ]
+          : []),
         ...(userId
           ? []
           : [

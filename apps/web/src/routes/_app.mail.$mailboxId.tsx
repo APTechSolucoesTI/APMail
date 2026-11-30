@@ -23,7 +23,7 @@ import {
   useAccess,
   type Mailbox,
 } from '@/lib/auth';
-import { mailSearchSchema } from '@/lib/search-params/mail';
+import { mailboxInitialAssignee, mailSearchSchema } from '@/lib/search-params/mail';
 import {
   folderLabel,
   threadDetailKey,
@@ -107,13 +107,11 @@ function MailPage() {
     search.view === 'drafts' || (search.view === 'folder' && folder?.special_use === 'drafts');
   const query = new URLSearchParams({
     view: search.view === 'drafts' ? 'folder' : search.view,
-    assigned:
-      search.assigned ??
-      ((box.data?.box_type ?? 'global') === 'global' &&
-      can(box.data?.role ?? null, 'assign_others') &&
-      ['folder', 'queue'].includes(search.view)
-        ? 'me'
-        : 'any'),
+    assigned: mailboxInitialAssignee(
+      search,
+      box.data,
+      me.data?.tenants.find((tenant) => tenant.id === tenantId)?.global_mail_assignee_filter,
+    ),
     sort: search.sort,
     page: String(search.page),
     page_size: String(search.pageSize),

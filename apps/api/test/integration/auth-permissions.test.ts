@@ -449,6 +449,29 @@ it('rejeita preferências vazias ou campos antigos sem gerar erro interno', asyn
     (await call('PUT', '/api/preferences', cookieA, { mail_queues_enabled: false })).statusCode,
   ).toBe(400);
 });
+it('salva o filtro inicial no vínculo com a empresa e preserva o valor quando omitido', async () => {
+  const path = '/api/members/' + ownerA + '/access';
+  const payload = { tenant_role: 'owner', capabilities: [], mailbox_roles: [] };
+  expect(
+    (await call('PUT', path, cookieA, { ...payload, global_mail_assignee_filter: 'unassigned' }))
+      .statusCode,
+  ).toBe(400);
+  expect(
+    (await call('PUT', path, cookieA, { ...payload, global_mail_assignee_filter: 'any' }))
+      .statusCode,
+  ).toBe(200);
+  expect((await call('PUT', path, cookieA, payload)).statusCode).toBe(200);
+  expect((await call('GET', path, cookieA)).json().global_mail_assignee_filter).toBe('any');
+  const me = (await call('GET', '/api/auth/me', cookieA)).json();
+  expect(
+    me.tenants.find((tenant: { id: string }) => tenant.id === tenantA).global_mail_assignee_filter,
+  ).toBe('any');
+  expect(
+    (await call('PUT', path, cookieA, { ...payload, global_mail_assignee_filter: null }))
+      .statusCode,
+  ).toBe(200);
+  expect((await call('GET', path, cookieA)).json().global_mail_assignee_filter).toBeNull();
+});
 it('revoga a visibilidade operacional ao converter uma caixa em transporte', async () => {
   const settings = {
     tenant_id: tenantA,
