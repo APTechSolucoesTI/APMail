@@ -1,6 +1,12 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { auditChanges, readMailboxCredential, writeMailboxCredential } from '@apmail/db';
+import {
+  auditChanges,
+  ensureLocalFolders,
+  readMailboxCredential,
+  writeMailboxCredential,
+} from '@apmail/db';
+import { sql } from 'kysely';
 import {
   signupSchema,
   fullNameSchema,
@@ -9,7 +15,13 @@ import {
   mailboxSchema,
   memberAccessSchema,
 } from '@apmail/shared';
-import { ApiError, requireSuperAdmin, notFound, type RequestContext } from '../authz/context.js';
+import {
+  ApiError,
+  conflict,
+  requireSuperAdmin,
+  notFound,
+  type RequestContext,
+} from '../authz/context.js';
 import { hashPassword } from './auth.js';
 import { invalidateSessions } from '../plugins/auth.js';
 import { assertMailboxConnection } from '../lib/mailbox-probe.js';
@@ -24,6 +36,8 @@ type Recorder = (
 const paramsSchema = z.object({ id: z.uuid() });
 const configColumns = [
   'receiving_protocol',
+  'box_type',
+  'transport_destination_id',
   'id',
   'tenant_id',
   'name',
@@ -177,7 +191,7 @@ export async function registerPlatformManagement(
       { id } = paramsSchema.parse(req.params);
     const b = mailboxSchema
       .partial()
-      .omit({ members: true, sync_days: true, receiving_protocol: true })
+      .omit({ members: true, sync_days: true })
       .extend({
         tenant_id: z.uuid(),
         // PATCH must preserve omitted fields; Zod defaults also run inside optional fields.
@@ -186,8 +200,12 @@ export async function registerPlatformManagement(
         history_classify_days: mailboxSchema.shape.history_classify_days.removeDefault().optional(),
         append_sent_copy: mailboxSchema.shape.append_sent_copy.removeDefault().optional(),
         box_type: mailboxSchema.shape.box_type.removeDefault().optional(),
+        transport_destination_id: mailboxSchema.shape.transport_destination_id
+          .removeDefault()
+          .optional(),
         queues_enabled: mailboxSchema.shape.queues_enabled.removeDefault().optional(),
         owner_user_id: mailboxSchema.shape.owner_user_id.removeDefault().optional(),
+        receiving_protocol: mailboxSchema.shape.receiving_protocol.removeDefault().optional(),
       })
       .refine((body) => Object.keys(body).some((key) => key !== 'tenant_id'), {
         message: 'Informe ao menos um campo para atualizar.',
@@ -202,8 +220,25 @@ export async function registerPlatformManagement(
       .where('deleted_at', 'is', null)
       .executeTakeFirst();
     if (!box) throw notFound();
+    const protocol = data.receiving_protocol ?? box.receiving_protocol;
+    const boxType = data.box_type ?? box.box_type;
+    if (protocol !== box.receiving_protocol && [protocol, box.receiving_protocol].includes('local'))
+      throw conflict('Caixas locais não podem trocar de protocolo de recebimento.');
+    const destination =
+      boxType === 'transport'
+        ? data.transport_destination_id === undefined
+          ? box.transport_destination_id
+          : data.transport_destination_id
+        : null;
+    if (boxType === 'transport' && (protocol !== 'pop3' || !destination || destination === id))
+      throw conflict('Selecione outra caixa POP3 da mesma empresa como destino.');
+    if (boxType !== 'transport' && (box.transport_destination_id || data.transport_destination_id))
+      data.transport_destination_id = null;
     const changed =
-      !!password || connectionKeys.some((key) => key in data && data[key] !== box[key]);
+      !!password ||
+      protocol !== box.receiving_protocol ||
+      connectionKeys.some((key) => key in data && data[key] !== box[key]);
+    const routingChanged = boxType !== box.box_type || destination !== box.transport_destination_id;
     if (changed && box.receiving_protocol !== 'local')
       await assertMailboxConnection(r.env, {
         ...box,
@@ -214,20 +249,53 @@ export async function registerPlatformManagement(
       });
     await r.db.transaction().execute(async (tx) => {
       await tx
+        .selectFrom('tenants')
+        .select('id')
+        .where('id', '=', tenant_id)
+        .forUpdate()
+        .executeTakeFirstOrThrow();
+      if (
+        destination &&
+        !(await tx
+          .selectFrom('mailboxes')
+          .select('id')
+          .where('tenant_id', '=', tenant_id)
+          .where('id', '=', destination)
+          .where('transport_eligible', '=', true)
+          .forShare()
+          .executeTakeFirst())
+      )
+        throw conflict('Selecione uma caixa POP3 individual ou global da mesma empresa.');
+      const update = await tx
         .updateTable('mailboxes')
         .set({
           ...data,
+          ...(changed || routingChanged ? { connection_revision: sql`connection_revision+1` } : {}),
           ...(changed && box.receiving_protocol !== 'local'
-            ? { status: 'pending' as const, last_error: null }
+            ? {
+                status: box.status === 'disabled' ? ('disabled' as const) : ('pending' as const),
+                last_error: null,
+                connection_failures: 0,
+                connection_error_kind: null,
+                connection_failed_at: null,
+                connection_alerted_at: null,
+                next_connection_attempt_at: null,
+              }
             : {}),
         })
         .where('id', '=', id)
         .where('tenant_id', '=', tenant_id)
-        .execute();
+        .where('deleted_at', 'is', null)
+        .where('connection_revision', '=', box.connection_revision)
+        .executeTakeFirst();
+      if (!update.numUpdatedRows)
+        throw conflict('A conexão foi alterada. Recarregue a caixa e tente novamente.');
+      if (protocol === 'pop3' && protocol !== box.receiving_protocol)
+        await ensureLocalFolders(tx, tenant_id, id);
       if (password)
         await writeMailboxCredential(tx, tenant_id, id, password, r.env.CREDENTIALS_ENCRYPTION_KEY);
     });
-    if (changed && box.receiving_protocol !== 'local')
+    if (changed && box.receiving_protocol !== 'local' && box.status !== 'disabled')
       await r.queues['mailbox-connection'].add('connect', { mailbox_id: id });
     r.io.to('tenant:' + tenant_id).emit('mailboxes:changed', {});
     await record(c, 'platform.mailbox_updated', tenant_id, {

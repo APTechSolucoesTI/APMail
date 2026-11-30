@@ -16,6 +16,7 @@ export type FormField = {
   type?: 'text' | 'email' | 'password' | 'number' | 'checkbox' | 'select' | 'emails' | 'timezone';
   autoComplete?: string;
   help?: string;
+  visibleWhen?: (values: Record<string, unknown>) => boolean;
   options?: { value: string; label: string }[];
 };
 export function SchemaForm({
@@ -54,6 +55,7 @@ export function SchemaForm({
   return (
     <form onSubmit={submit} className="space-y-4" noValidate>
       {fields.map((field) => {
+        if (field.visibleWhen && !field.visibleWhen(values)) return null;
         const message = form.getFieldState(field.name, form.formState).error?.message;
         const id = 'field-' + field.name;
         return (

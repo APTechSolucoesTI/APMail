@@ -46,6 +46,8 @@ export async function ingestMessage(
     historical: boolean;
     measureStorage?: boolean;
     markRead?: boolean;
+    transportOrigin?: string;
+    pop3SourceMailboxId?: string;
     persisted?: (tx: Kysely<DB>, imported: boolean, addedStorageBytes?: bigint) => Promise<void>;
   },
 ): Promise<string> {
@@ -223,6 +225,37 @@ export async function ingestMessage(
         .where('deleted_at', 'is', null)
         .executeTakeFirst();
       if (!liveBox) throw new Error('A caixa foi excluída.');
+      if (external?.pop3SourceMailboxId && parsed?.messageId && date instanceof Date) {
+        // POP after an IMAP migration can present copies already in the local history.
+        // Match stable metadata as well as Message-ID, and keep any existing record in place.
+        const priorCopy = await trx
+          .selectFrom('messages')
+          .select(['id', 'mailbox_id', 'thread_id', 'transport_origin_address'])
+          .where('tenant_id', '=', box.tenant_id)
+          .where('mailbox_id', 'in', [box.id, external.pop3SourceMailboxId])
+          .where('direction', '=', 'inbound')
+          .where('message_id_header', '=', header)
+          .where('from_address', '=', metadata.from_address)
+          .where('subject', '=', metadata.subject)
+          .where('message_at', '=', date)
+          .where('body_text', '=', text)
+          .orderBy(sql`mailbox_id = ${box.id}`, 'desc')
+          .executeTakeFirst();
+        if (priorCopy) {
+          if (
+            external.transportOrigin &&
+            priorCopy.mailbox_id === box.id &&
+            !priorCopy.transport_origin_address
+          )
+            await trx
+              .updateTable('messages')
+              .set({ transport_origin_address: external.transportOrigin })
+              .where('id', '=', priorCopy.id)
+              .execute();
+          await external.persisted?.(trx, false);
+          return priorCopy.mailbox_id === box.id ? priorCopy.thread_id : '';
+        }
+      }
       const usage = async () =>
         BigInt(
           (
@@ -280,6 +313,7 @@ export async function ingestMessage(
           id,
           source_kind: external?.kind ?? 'imap',
           source_key: external?.key ?? null,
+          transport_origin_address: external?.transportOrigin ?? null,
           raw_storage_path: rawPath,
           is_historical: isHistorical,
           auto_reply_to: parsed && !isHistorical ? readAutoReplyTarget(parsed, own) : null,

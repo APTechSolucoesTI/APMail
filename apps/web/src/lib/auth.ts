@@ -48,7 +48,8 @@ export type Me = {
   preferences: Preferences;
 };
 export type Mailbox = {
-  box_type?: 'individual' | 'global';
+  box_type?: 'individual' | 'global' | 'transport';
+  transport_destination_id?: string | null;
   owner_user_id?: string | null;
   queues_enabled?: boolean;
   receiving_protocol?: 'imap' | 'pop3' | 'local';

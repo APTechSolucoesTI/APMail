@@ -5,11 +5,22 @@ import { tmpdir } from 'node:os';
 import { Redis } from 'ioredis';
 import { Emitter } from '@socket.io/redis-emitter';
 import pino from 'pino';
-import { createDb, createQueues, migrate, ensureLocalFolders, Storage, type DB } from '@apmail/db';
+import {
+  createDb,
+  createQueues,
+  migrate,
+  ensureLocalFolders,
+  Storage,
+  writeMailboxCredential,
+  type DB,
+} from '@apmail/db';
+import { createServer } from 'node:net';
+import { createInterface } from 'node:readline';
 import { socketRedisKey } from '@apmail/shared';
 import type { Selectable } from 'kysely';
 import { envSchema } from '../../src/env.js';
 import { ingestMessage } from '../../src/imap/ingest-message.js';
+import { handlePop3Sync } from '../../src/handlers/pop3-sync.js';
 const url = process.env.DATABASE_URL_TEST!,
   redisUrl = process.env.REDIS_URL_TEST!;
 if (
@@ -142,6 +153,134 @@ it('new live IMAP and POP inbound assign only the owner without starting service
     expect(thread.assigned_to).toBe(owner);
     expect(thread.service_started_at).toBeNull();
     expect(thread.queue_status).toBe('to_reply');
+  }
+});
+it('transports POP3 to the destination once, retaining MIME and blocking cycles', async () => {
+  const raw = [
+    'From: Customer <customer@ingest.test>',
+    'To: source@transport.test',
+    `Message-ID: <${randomUUID()}@transport.test>`,
+    'Date: Fri, 06 Nov 2026 12:00:00 GMT',
+    'Subject: POP transport',
+    'MIME-Version: 1.0',
+    'Content-Type: multipart/mixed; boundary="test"',
+    '',
+    '--test',
+    'Content-Type: text/plain',
+    '',
+    'The original body',
+    '--test',
+    'Content-Type: text/plain; name="example.txt"',
+    'Content-Disposition: attachment; filename="example.txt"',
+    '',
+    'attachment contents',
+    '--test--',
+    '',
+  ].join('\r\n');
+  const commands: string[] = [];
+  const server = createServer((socket) => {
+    socket.write('+OK test\r\n');
+    const lines = createInterface({ input: socket });
+    lines.on('line', (line) => {
+      const command = line.split(' ')[0]!;
+      commands.push(command);
+      switch (command) {
+        case 'USER':
+        case 'PASS':
+          socket.write('+OK\r\n');
+          break;
+        case 'UIDL':
+          socket.write('+OK\r\n1 fixture\r\n.\r\n');
+          break;
+        case 'LIST':
+          socket.write(`+OK\r\n1 ${Buffer.byteLength(raw)}\r\n.\r\n`);
+          break;
+        case 'RETR':
+          socket.write(`+OK\r\n${raw}.\r\n`);
+          break;
+        case 'QUIT':
+          socket.end('+OK\r\n');
+          break;
+        default:
+          socket.write('-ERR unsupported\r\n');
+      }
+    });
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  try {
+    const address = server.address();
+    if (typeof address !== 'object' || !address) throw new Error('POP3 fixture unavailable');
+    const setup = {
+      tenant_id: tenant,
+      username: 'qa',
+      imap_host: '127.0.0.1',
+      smtp_host: '127.0.0.1',
+      receiving_protocol: 'pop3' as const,
+    };
+    const dest = await db
+      .insertInto('mailboxes')
+      .values({ ...setup, name: 'Destination', email_address: 'dest@transport.test' })
+      .returning('id')
+      .executeTakeFirstOrThrow();
+    const source = await db
+      .insertInto('mailboxes')
+      .values({
+        ...setup,
+        name: 'Source',
+        email_address: 'source@transport.test',
+        imap_port: address.port,
+        imap_secure: false,
+        status: 'active',
+        box_type: 'transport',
+        transport_destination_id: dest.id,
+      })
+      .returningAll()
+      .executeTakeFirstOrThrow();
+    await writeMailboxCredential(db, tenant, source.id, 'fixture', key);
+    await expect(
+      db
+        .updateTable('mailboxes')
+        .set({ box_type: 'transport', transport_destination_id: source.id })
+        .where('id', '=', dest.id)
+        .execute(),
+    ).rejects.toMatchObject({ code: '23503' });
+    await expect(
+      db
+        .updateTable('mailboxes')
+        .set({ transport_destination_id: source.id })
+        .where('id', '=', source.id)
+        .execute(),
+    ).rejects.toMatchObject({ code: '23514' });
+    const resources = {
+      ...r,
+      env: { ...r.env, NODE_ENV: 'development' as const, ALLOW_INSECURE_TLS_HOSTS: '127.0.0.1' },
+    };
+    await handlePop3Sync(resources, source);
+    await handlePop3Sync(resources, source);
+    const messages = await db
+      .selectFrom('messages')
+      .selectAll()
+      .where('mailbox_id', 'in', [source.id, dest.id])
+      .execute();
+    expect(messages).toHaveLength(1);
+    expect(messages[0]).toMatchObject({
+      mailbox_id: dest.id,
+      transport_origin_address: source.email_address,
+      from_address: 'customer@ingest.test',
+      subject: 'POP transport',
+      message_at: new Date('2026-11-06T12:00:00Z'),
+    });
+    expect(messages[0]!.body_text).toContain('The original body');
+    const attachments = await db
+      .selectFrom('attachments')
+      .select('filename')
+      .where('message_id', '=', messages[0]!.id)
+      .execute();
+    expect(attachments).toEqual([{ filename: 'example.txt' }]);
+    expect(commands.filter((command) => command === 'RETR')).toHaveLength(1);
+    expect(commands).not.toContain('DELE');
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
   }
 });
 it('old IMAP history and archive imports keep existing assignments untouched', async () => {

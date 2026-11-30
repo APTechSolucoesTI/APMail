@@ -164,6 +164,19 @@ export async function buildApp(config: ApiEnv = readEnv()) {
       reply.code(409).send({ error: { code: 'pending_email_tasks', message: e.message } });
       return;
     }
+    if (
+      e.constraint === 'mailboxes_transport_destination_fk' ||
+      e.constraint === 'mailboxes_transport_configuration'
+    ) {
+      reply.code(409).send({
+        error: {
+          code: 'conflict',
+          message:
+            'Confira os vínculos de transporte. O destino deve ser outra caixa POP3 individual ou global da mesma empresa.',
+        },
+      });
+      return;
+    }
     if (e.message === 'last_owner') {
       reply.code(409).send({
         error: {

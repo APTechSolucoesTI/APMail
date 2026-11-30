@@ -8,7 +8,7 @@ import {
   type TenantRole,
 } from '@apmail/shared';
 import { api } from '@/lib/api';
-import { useTenantId } from '@/lib/auth';
+import { useTenantId, type MailboxConfiguration } from '@/lib/auth';
 import { ConfigurableTable } from '@/components/data/configurable-table';
 import { UserAvatar } from '@/components/common/user-avatar';
 import { Button } from '@/components/ui/button';
@@ -36,7 +36,7 @@ export function MailboxMembersPanel({
 }: {
   mailboxId: string;
   ownerUserId?: string | null;
-  boxType?: 'individual' | 'global';
+  boxType?: MailboxConfiguration['box_type'];
 }) {
   const tenantId = useTenantId();
   const client = useQueryClient();

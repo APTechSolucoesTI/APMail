@@ -87,6 +87,7 @@ export type Message = {
   folder_id: string | null;
   subject: string;
   from_address: string;
+  transport_origin_address?: string | null;
   from_name: string;
   to_addresses: Address[];
   cc_addresses: Address[];

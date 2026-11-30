@@ -91,7 +91,14 @@ function MailboxSettings() {
             cancelLabel="Cancelar"
             schema={mailboxSchema
               .partial()
-              .omit({ members: true, sync_days: true })
+              .omit({
+                members: true,
+                sync_days: true,
+                box_type: true,
+                owner_user_id: true,
+                transport_destination_id: true,
+                queues_enabled: true,
+              })
               .extend({
                 password: z.preprocess(
                   (v) => (v === '' ? undefined : v),
@@ -101,12 +108,26 @@ function MailboxSettings() {
             defaults={{ ...q.data }}
             fields={[
               { name: 'name', label: 'Nome da caixa' },
+              ...(q.data.receiving_protocol === 'local'
+                ? []
+                : [
+                    {
+                      name: 'receiving_protocol',
+                      label: 'Protocolo de recebimento',
+                      type: 'select' as const,
+                      options:
+                        q.data.box_type === 'transport'
+                          ? [{ value: 'pop3', label: 'POP3' }]
+                          : [
+                              { value: 'imap', label: 'IMAP' },
+                              { value: 'pop3', label: 'POP3' },
+                            ],
+                    },
+                  ]),
               ...(q.data.receiving_protocol === 'local' ? [] : connectionFields).map((f) =>
                 f.name === 'password'
                   ? { ...f, label: 'Alterar senha (preencha somente para trocar)' }
-                  : q.data?.receiving_protocol === 'pop3'
-                    ? { ...f, label: f.label.replace('IMAP', 'POP3') }
-                    : f,
+                  : { ...f, label: f.label.replace('IMAP', 'de recebimento') },
               ),
             ]}
             onSubmit={async (b) => {

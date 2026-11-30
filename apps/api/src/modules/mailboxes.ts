@@ -3,7 +3,7 @@ import { isTenantAdmin, hasAccess } from '@apmail/shared';
 import { MAILBOX_PERMS, can, canDelegate, profileAllowsMailbox } from '@apmail/shared';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { sql } from 'kysely';
+import { sql, type Kysely } from 'kysely';
 import { mailboxSchema, mailboxRoleSchema, mailboxSyncSince } from '@apmail/shared';
 import {
   audit,
@@ -13,6 +13,7 @@ import {
   assertMailboxSlot,
   ensureLocalFolders,
   lockStorageTenant,
+  type DB,
 } from '@apmail/db';
 import { assertMailboxConnection, connectionSchema } from '../lib/mailbox-probe.js';
 import {
@@ -27,6 +28,7 @@ import type { Resources } from './resources.js';
 // Lista explícita: nenhuma query deste módulo lê mailbox_credentials.
 const publicColumns = [
   'box_type',
+  'transport_destination_id',
   'queues_enabled',
   'owner_user_id',
   'receiving_protocol',
@@ -76,6 +78,27 @@ function requireConfiguration(ctx: RequestContext) {
   );
 }
 const configurationQuery = z.object({ configuration: z.enum(['true', 'false']).optional() });
+async function validateTransport(
+  db: Kysely<DB>,
+  ctx: RequestContext,
+  protocol: string,
+  destination: string | null,
+  source?: string,
+) {
+  if (protocol !== 'pop3') throw conflict('Caixas de transporte precisam usar POP3.');
+  if (!destination || destination === source) throw conflict('Selecione outra caixa como destino.');
+  const target = await db
+    .selectFrom('mailboxes')
+    .select('id')
+    .where('tenant_id', '=', ctx.tenantId)
+    .where('id', '=', destination)
+    .where('transport_eligible', '=', true)
+    .forShare()
+    .executeTakeFirst();
+  if (!target) throw conflict('Selecione uma caixa POP3 individual ou global da mesma empresa.');
+  if (ctx.accessRestricted ?? !!ctx.accessProfileId)
+    await requireMailboxPerm(ctx, db, destination, 'read');
+}
 async function details(ctx: RequestContext, r: Resources, id: string, configuration = false) {
   const c = requireTenant(ctx);
   if (configuration) await configurationAccess(c, r, id);
@@ -91,6 +114,7 @@ async function details(ctx: RequestContext, r: Resources, id: string, configurat
   const row = await q.executeTakeFirstOrThrow();
   return {
     ...row,
+    transport_destination_id: configuration ? row.transport_destination_id : undefined,
     last_error: !isTenantAdmin(c.tenantRole) ? null : row.last_error,
     role,
     permissions: MAILBOX_PERMS.filter(
@@ -129,6 +153,7 @@ export async function registerMailboxRoutes(app: FastifyInstance, r: Resources) 
       if (role || (configuration && !(c.accessRestricted ?? !!c.accessProfileId)))
         result.push({
           ...box,
+          transport_destination_id: configuration ? box.transport_destination_id : undefined,
           last_error: !isTenantAdmin(c.tenantRole) ? null : box.last_error,
           role,
           permissions: MAILBOX_PERMS.filter(
@@ -178,6 +203,9 @@ export async function registerMailboxRoutes(app: FastifyInstance, r: Resources) 
     if (b.receiving_protocol !== 'local') await assertMailboxConnection(r.env, b);
     const { password, members, sync_days, ...data } = b;
     const box = await r.db.transaction().execute(async (tx) => {
+      if (data.box_type === 'transport')
+        await validateTransport(tx, c, data.receiving_protocol, data.transport_destination_id);
+      else data.transport_destination_id = null;
       const row = await tx
         .insertInto('mailboxes')
         .values({
@@ -264,6 +292,14 @@ export async function registerMailboxRoutes(app: FastifyInstance, r: Resources) 
         .executeTakeFirstOrThrow();
       if (body.confirmed_email.toLowerCase() !== box.email_address.toLowerCase())
         throw conflict('Digite exatamente o endereço da caixa para confirmar a exclusão.');
+      const source = await tx
+        .selectFrom('mailboxes')
+        .select('id')
+        .where('tenant_id', '=', c.tenantId)
+        .where('transport_active_destination_id', '=', id)
+        .executeTakeFirst();
+      if (source)
+        throw conflict('Altere as caixas de transporte que apontam para esta caixa primeiro.');
       const retained = await tx
         .selectFrom('messages')
         .select('id')
@@ -347,21 +383,25 @@ export async function registerMailboxRoutes(app: FastifyInstance, r: Resources) 
     const { id } = z.object({ id: z.uuid() }).parse(req.params);
     await configurationAccess(c, r, id);
     const input = z.record(z.string(), z.unknown()).parse(req.body);
-    const b = mailboxSchema
-      .partial()
-      .omit({ members: true, receiving_protocol: true })
-      .parse(input);
+    const b = mailboxSchema.partial().omit({ members: true }).parse(input);
     // Zod defaults also run inside optional fields: PATCH must preserve every omitted value.
     for (const key of Object.keys(b) as (keyof typeof b)[]) if (!(key in input)) delete b[key];
     const { password, sync_days, ...data } = b;
     const previous = await r.db
       .selectFrom('mailboxes')
-      .select([...publicColumns, ...serverColumns])
+      .select([...publicColumns, ...serverColumns, 'connection_revision'])
       .where('tenant_id', '=', c.tenantId)
       .where('id', '=', id)
       .executeTakeFirstOrThrow();
+    const protocol = data.receiving_protocol ?? previous.receiving_protocol;
+    if (
+      protocol !== previous.receiving_protocol &&
+      [protocol, previous.receiving_protocol].includes('local')
+    )
+      throw conflict('Caixas locais não podem trocar de protocolo de recebimento.');
     const changed =
       !!password ||
+      protocol !== previous.receiving_protocol ||
       [
         'imap_host',
         'imap_port',
@@ -388,12 +428,32 @@ export async function registerMailboxRoutes(app: FastifyInstance, r: Resources) 
         .executeTakeFirstOrThrow();
       const current = await tx
         .selectFrom('mailboxes')
-        .select(['box_type', 'owner_user_id'])
+        .select(['box_type', 'owner_user_id', 'transport_destination_id', 'connection_revision'])
         .where('tenant_id', '=', c.tenantId)
         .where('id', '=', id)
         .forUpdate()
         .executeTakeFirstOrThrow();
       const boxType = data.box_type ?? current.box_type;
+      if (current.connection_revision !== previous.connection_revision)
+        throw conflict('A conexão foi alterada. Recarregue a caixa e tente novamente.');
+      const destination =
+        data.transport_destination_id === undefined
+          ? current.transport_destination_id
+          : data.transport_destination_id;
+      if (boxType === 'transport') await validateTransport(tx, c, protocol, destination, id);
+      else data.transport_destination_id = null;
+      if (boxType === 'transport' || protocol !== 'pop3') {
+        const source = await tx
+          .selectFrom('mailboxes')
+          .select('id')
+          .where('tenant_id', '=', c.tenantId)
+          .where('transport_active_destination_id', '=', id)
+          .executeTakeFirst();
+        if (source)
+          throw conflict('Altere as caixas de transporte que apontam para esta caixa primeiro.');
+      }
+      const routingChanged =
+        boxType !== current.box_type || destination !== current.transport_destination_id;
       const ownerId = data.owner_user_id === undefined ? current.owner_user_id : data.owner_user_id;
       if (
         boxType === 'individual' &&
@@ -419,6 +479,9 @@ export async function registerMailboxRoutes(app: FastifyInstance, r: Resources) 
               }
             : {}),
           ...(sync_days !== undefined ? { sync_since: mailboxSyncSince(sync_days) } : {}),
+          ...(!changed && routingChanged
+            ? { connection_revision: sql`connection_revision+1` }
+            : {}),
           ...(changed && previous.receiving_protocol !== 'local'
             ? {
                 status:
@@ -436,6 +499,8 @@ export async function registerMailboxRoutes(app: FastifyInstance, r: Resources) 
         .where('tenant_id', '=', c.tenantId)
         .where('id', '=', id)
         .execute();
+      if (protocol === 'pop3' && protocol !== previous.receiving_protocol)
+        await ensureLocalFolders(tx, c.tenantId, id);
       if (password)
         await writeMailboxCredential(
           tx,

@@ -293,6 +293,7 @@ export async function registerMailRoutes(app: FastifyInstance, r: Resources) {
         'm.subject',
         'm.from_address',
         'm.from_name',
+        'm.transport_origin_address',
         'm.to_addresses',
         'm.cc_addresses',
         'm.bcc_addresses',
@@ -720,16 +721,18 @@ export async function registerMailRoutes(app: FastifyInstance, r: Resources) {
       throw conflict('Informe o estado da sinalização.');
     const action = await r.db.transaction().execute(async (trx) => {
       let retentionDays = 30;
+      let retainsRemote = false;
       if (b.type === 'delete') {
         await lockStorageTenant(trx, c.tenantId);
         const live = await trx
           .selectFrom('mailboxes')
-          .select('id')
+          .select('receiving_protocol')
           .where('tenant_id', '=', c.tenantId)
           .where('id', '=', id)
           .where('deleted_at', 'is', null)
           .executeTakeFirst();
         if (!live) throw notFound();
+        retainsRemote = live.receiving_protocol === 'imap';
         retentionDays = (
           await trx
             .selectFrom('tenants')
@@ -864,7 +867,7 @@ export async function registerMailRoutes(app: FastifyInstance, r: Resources) {
       for (const m of messages) {
         const source = folders.find((folder) => folder.id === m.folder_id);
         const retained = b.type === 'delete' && source?.special_use === 'trash';
-        const remote = retained && m.source_kind === 'imap' && !source.is_local;
+        const remote = retained && retainsRemote && m.source_kind === 'imap' && !source.is_local;
         await audit(trx, {
           tenantId: c.tenantId,
           actorId: c.userId,

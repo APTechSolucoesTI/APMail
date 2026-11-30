@@ -8,7 +8,13 @@ Entrega local de 07/10/2026, com correção de uploads em 09/10/2026. Requer mig
 - **POP3 e SMTP:** recebimento periódico por UIDL/LIST/RETR, testando POP3 e SMTP antes de salvar. Sem DELE: mensagens permanecem no provedor. Pastas, movimentos, exclusões e cópia de Enviados são locais; envio por SMTP, sem APPEND IMAP.
 - **Arquivo local:** consulta/histórico alimentados por backups, sem credenciais ou conexão com provedor. Não envia mensagens; o usuário pode escolher outra caixa conectada como remetente. Acessos e cotas do APMail continuam aplicáveis.
 
-Protocolo definido na criação, imutável na edição. POP3 requer UIDL estável: mudar números/ordem de mensagens não provoca novo download. Credenciais criptografadas e TLS implícito ou STARTTLS obrigatório. Transporte inseguro continua restrito a hosts permitidos explicitamente no ambiente de desenvolvimento.
+Caixas conectadas podem alternar entre IMAP e POP3 na configuração. A troca testa o recebimento e o SMTP com a nova configuração antes de gravar, mantém o ID e reutiliza as pastas especiais existentes. Caixas de arquivo local mantêm seu protocolo. POP3 exige UIDL estável, credenciais criptografadas e TLS implícito ou STARTTLS.
+
+## Caixas de transporte e mudança de provedor
+
+A migration `0083_mailbox_transport.sql` permite configurar uma caixa POP3 como **Transporte**, com destino em outra caixa POP3 individual ou global da mesma empresa. O APMail entrega a mensagem internamente no destino e identifica o endereço de recebimento no cabeçalho. O destinatário atende usando as permissões e o remetente SMTP da caixa de destino. O histórico da origem permanece onde está.
+
+Antes de trocar o provedor, guarde uma cópia protegida das configurações e credenciais anteriores, mantenha o servidor anterior acessível durante a conferência e valide o backup de e-mails por caixa. Configure e valide os destinos primeiro. Depois altere a conexão das caixas existentes mantendo os IDs e configure as caixas de transporte. Compare pastas e mensagens com o backup e importe as faltantes nas caixas originais. O POP3 consulta a caixa de entrada do provedor e as pastas antigas e os enviados dependem da cópia armazenada ou do backup. Para reverter a conexão, retire previamente os vínculos de transporte envolvidos e reaplique os parâmetros do provedor anterior.
 
 POP3 e arquivos locais exibem **Não aplicável** para cota do provedor; não consultam capacidade de domínio. Cotas do APMail permanecem ativas. Totais de provedor da empresa consideram somente caixas IMAP com quota individual disponível.
 

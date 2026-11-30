@@ -107,6 +107,12 @@ export function MessageCard({
               <dl className="mt-1 grid grid-cols-[auto_minmax(0,1fr)] gap-x-2 gap-y-1 text-xs">
                 <dt className="text-muted-foreground">De</dt>
                 <dd className="min-w-0 break-all">{message.from_address}</dd>
+                {message.transport_origin_address && (
+                  <>
+                    <dt className="text-muted-foreground">Recebido originalmente em</dt>
+                    <dd className="min-w-0 break-all">{message.transport_origin_address}</dd>
+                  </>
+                )}
                 {(
                   [
                     ['Para', message.to_addresses],

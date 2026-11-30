@@ -48,6 +48,7 @@ export function MailboxWizard({ onDone }: { onDone: () => void }) {
     receiving_protocol: 'imap',
     box_type: 'global',
     owner_user_id: '',
+    transport_destination_id: '',
     queues_enabled: true,
     imap_port: 993,
     imap_secure: true,
@@ -64,6 +65,11 @@ export function MailboxWizard({ onDone }: { onDone: () => void }) {
   const [boxId, setBoxId] = useState<string | null>(null);
   const client = useQueryClient();
   const me = useQuery(meQuery);
+  const destinationBoxes = useQuery({
+    queryKey: ['mailboxes', tenantId, 'configuration'],
+    queryFn: () => api<Mailbox[]>('/mailboxes?configuration=true'),
+    enabled: draft.receiving_protocol === 'pop3' && step === 3,
+  });
   const directory = useQuery({
     queryKey: ['directory', tenantId],
     queryFn: () => api<{ id: string; full_name: string; email: string }[]>('/members/directory'),
@@ -330,10 +336,17 @@ export function MailboxWizard({ onDone }: { onDone: () => void }) {
             .extend({
               sync_days: z.coerce.number().pipe(mailboxSyncDaysSchema).default(90),
               owner_user_id: z.union([z.uuid(), z.literal('')]).transform((value) => value || null),
+              transport_destination_id: z
+                .union([z.uuid(), z.literal('')])
+                .transform((value) => value || null),
             })
             .refine((value) => value.box_type !== 'individual' || !!value.owner_user_id, {
               path: ['owner_user_id'],
               message: 'Selecione o dono da caixa individual.',
+            })
+            .refine((value) => value.box_type !== 'transport' || !!value.transport_destination_id, {
+              path: ['transport_destination_id'],
+              message: 'Selecione a caixa de destino.',
             })}
           defaults={draft}
           fields={[
@@ -347,10 +360,15 @@ export function MailboxWizard({ onDone }: { onDone: () => void }) {
                     options: [
                       { value: 'global', label: 'Global' },
                       { value: 'individual', label: 'Individual' },
+                      ...(draft.receiving_protocol === 'pop3'
+                        ? [{ value: 'transport', label: 'Transporte' }]
+                        : []),
                     ],
                   },
                   {
                     name: 'owner_user_id',
+                    visibleWhen: (values: Record<string, unknown>) =>
+                      values.box_type === 'individual',
                     label: 'Dono da caixa individual',
                     type: 'select' as const,
                     options: [
@@ -364,6 +382,25 @@ export function MailboxWizard({ onDone }: { onDone: () => void }) {
                         .map((user) => ({ value: user.id, label: user.full_name })),
                     ],
                     help: 'Somente usuários selecionados no passo Acesso com permissão de envio podem ser donos.',
+                  },
+                  {
+                    name: 'transport_destination_id',
+                    label: 'Caixa de destino',
+                    type: 'select' as const,
+                    visibleWhen: (values: Record<string, unknown>) =>
+                      values.box_type === 'transport',
+                    options: [
+                      { value: '', label: 'Selecione a caixa de destino' },
+                      ...(destinationBoxes.data ?? [])
+                        .filter(
+                          (target) =>
+                            target.id !== boxId &&
+                            target.receiving_protocol === 'pop3' &&
+                            target.box_type !== 'transport',
+                        )
+                        .map((target) => ({ value: target.id, label: target.email_address })),
+                    ],
+                    help: 'As respostas serão enviadas pela caixa de destino.',
                   },
                 ]),
             { name: 'queues_enabled', label: 'Utilizar filas', type: 'checkbox' },
@@ -436,6 +473,8 @@ export function MailboxWizard({ onDone }: { onDone: () => void }) {
                     ...draft,
                     ...b,
                     owner_user_id: b.box_type === 'individual' ? b.owner_user_id : null,
+                    transport_destination_id:
+                      b.box_type === 'transport' ? b.transport_destination_id : null,
                     members,
                   });
             const result = await api<Mailbox>(boxId ? '/mailboxes/' + boxId : '/mailboxes', {

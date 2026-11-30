@@ -756,7 +756,7 @@ export interface MailboxCredentials {
 export interface Mailboxes {
   aliases: Generated<string[]>;
   append_sent_copy: Generated<boolean>;
-  box_type: Generated<'individual' | 'global'>;
+  box_type: Generated<'individual' | 'global' | 'transport'>;
   connection_alerted_at: Timestamp | null;
   connection_error_kind: string | null;
   connection_failed_at: Timestamp | null;
@@ -797,6 +797,10 @@ export interface Mailboxes {
    */
   sync_since: Generated<Timestamp | null>;
   tenant_id: string;
+  transport_active_destination_id: Generated<string | null>;
+  transport_destination_id: string | null;
+  transport_eligible: Generated<boolean | null>;
+  transport_target_required: Generated<boolean | null>;
   updated_at: Generated<Timestamp>;
   username: string;
 }
@@ -966,6 +970,7 @@ export interface Messages {
   tenant_id: string;
   thread_id: string;
   to_addresses: Generated<Json>;
+  transport_origin_address: string | null;
   updated_at: Generated<Timestamp>;
 }
 
@@ -1075,6 +1080,12 @@ export interface PlatformMetricSamples {
   measured_at: Generated<Timestamp>;
   metrics: Json;
   source: string;
+}
+
+export interface Pop3Receipts {
+  mailbox_id: string;
+  tenant_id: string;
+  uidl: string;
 }
 
 export interface Reminders {
@@ -1589,6 +1600,7 @@ export interface DB {
   platform_admins: PlatformAdmins;
   platform_audit: PlatformAudit;
   platform_metric_samples: PlatformMetricSamples;
+  pop3_receipts: Pop3Receipts;
   reminders: Reminders;
   schema_migrations: SchemaMigrations;
   sessions: Sessions;

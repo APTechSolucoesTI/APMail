@@ -100,7 +100,8 @@ export const invitationSchema = z.object({
   mailbox_roles: z.array(z.object({ mailbox_id: z.uuid(), role: mailboxRoleSchema })).max(100),
 });
 export const mailboxSchema = z.object({
-  box_type: z.enum(['individual', 'global']).default('global'),
+  box_type: z.enum(['individual', 'global', 'transport']).default('global'),
+  transport_destination_id: z.uuid().nullable().default(null),
   queues_enabled: z.boolean().default(true),
   owner_user_id: z.uuid().nullable().default(null),
   receiving_protocol: z.enum(['imap', 'pop3', 'local']).default('imap'),

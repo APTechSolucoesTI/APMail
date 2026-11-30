@@ -116,13 +116,32 @@ function Mailboxes() {
           { id: 'name', header: 'Nome', sortable: true, hideable: false },
           {
             id: 'receiving_protocol',
-            header: 'Tipo',
+            header: 'Protocolo',
             cell: (b) =>
               b.receiving_protocol === 'pop3'
                 ? 'POP3'
                 : b.receiving_protocol === 'local'
                   ? 'Arquivo local'
                   : 'IMAP',
+          },
+          {
+            id: 'box_type',
+            header: 'Modalidade',
+            cell: (b) =>
+              b.box_type === 'transport'
+                ? 'Transporte'
+                : b.box_type === 'individual'
+                  ? 'Individual'
+                  : 'Global',
+          },
+          {
+            id: 'transport_destination_id',
+            header: 'Destino do transporte',
+            cell: (b) =>
+              b.transport_destination_id
+                ? (q.data?.find((target) => target.id === b.transport_destination_id)
+                    ?.email_address ?? 'Caixa com acesso restrito')
+                : '—',
           },
           {
             id: 'email_address',

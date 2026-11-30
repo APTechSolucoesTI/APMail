@@ -8,6 +8,15 @@ export async function ensureLocalFolders(db: Kysely<DB>, tenant: string, mailbox
     ['Lixeira', 'trash'],
     ['Spam', 'junk'],
   ] as const) {
+    const existing = await db
+      .selectFrom('folders')
+      .select('id')
+      .where('tenant_id', '=', tenant)
+      .where('mailbox_id', '=', mailbox)
+      .where('special_use', '=', use)
+      .where('deleted_at', 'is', null)
+      .executeTakeFirst();
+    if (existing) continue;
     await db
       .insertInto('folders')
       .values({
@@ -31,5 +40,7 @@ export async function ensureLocalFolders(db: Kysely<DB>, tenant: string, mailbox
     .where('mailbox_id', '=', mailbox)
     .where('special_use', '=', 'inbox')
     .where('deleted_at', 'is', null)
+    .orderBy('special_use_official', 'desc')
+    .orderBy('id')
     .executeTakeFirstOrThrow();
 }
