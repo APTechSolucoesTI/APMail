@@ -21,6 +21,7 @@ export async function getMailboxRole(
     .select('id')
     .where('id', '=', id)
     .where('tenant_id', '=', c.tenantId)
+    .where('box_type', '<>', 'transport')
     .where('deleted_at', 'is', null)
     .executeTakeFirst();
   let role: MailboxRole | null = null;

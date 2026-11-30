@@ -20,7 +20,7 @@ export async function integrationNotificationCounts(
     with recursive boxes as (
       select b.id,mm.role,(mm.role in ('mailbox_admin','supervisor') or not mm.restrict_to_folders) full_access
       from mailboxes b join mailbox_members mm on mm.mailbox_id=b.id and mm.tenant_id=b.tenant_id
-      where b.tenant_id=${tenantId} and b.deleted_at is null and mm.user_id=${userId}
+      where b.tenant_id=${tenantId} and b.deleted_at is null and b.box_type<>'transport' and mm.user_id=${userId}
     ), allowed_folders as (
       select f.id,f.mailbox_id from folders f join boxes b on b.id=f.mailbox_id
       where f.tenant_id=${tenantId} and f.deleted_at is null and

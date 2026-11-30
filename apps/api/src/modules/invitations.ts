@@ -343,6 +343,7 @@ export async function registerInvitationRoutes(app: FastifyInstance, r: Resource
           .select('id')
           .where('tenant_id', '=', i.tenant_id)
           .where('id', '=', box.mailbox_id)
+          .where('box_type', '<>', 'transport')
           .where('deleted_at', 'is', null)
           .executeTakeFirst();
         if (valid)

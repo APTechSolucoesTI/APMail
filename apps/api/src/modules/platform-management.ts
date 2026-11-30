@@ -4,6 +4,7 @@ import {
   auditChanges,
   ensureLocalFolders,
   readMailboxCredential,
+  revokeTransportMailboxAccess,
   writeMailboxCredential,
 } from '@apmail/db';
 import { sql } from 'kysely';
@@ -270,6 +271,7 @@ export async function registerPlatformManagement(
         .updateTable('mailboxes')
         .set({
           ...data,
+          ...(boxType === 'transport' ? { owner_user_id: null } : {}),
           ...(changed || routingChanged ? { connection_revision: sql`connection_revision+1` } : {}),
           ...(changed && box.receiving_protocol !== 'local'
             ? {
@@ -292,6 +294,8 @@ export async function registerPlatformManagement(
         throw conflict('A conexão foi alterada. Recarregue a caixa e tente novamente.');
       if (protocol === 'pop3' && protocol !== box.receiving_protocol)
         await ensureLocalFolders(tx, tenant_id, id);
+      if (boxType === 'transport' && box.box_type !== 'transport')
+        await revokeTransportMailboxAccess(tx, tenant_id, id, c.userId);
       if (password)
         await writeMailboxCredential(tx, tenant_id, id, password, r.env.CREDENTIALS_ENCRYPTION_KEY);
     });

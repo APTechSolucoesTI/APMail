@@ -72,6 +72,18 @@ export async function saveMailboxAccess(
     .where('id', '=', tenantId)
     .forUpdate()
     .executeTakeFirstOrThrow();
+  if (role) {
+    const box = await db
+      .selectFrom('mailboxes')
+      .select('box_type')
+      .where('tenant_id', '=', tenantId)
+      .where('id', '=', mailboxId)
+      .where('deleted_at', 'is', null)
+      .executeTakeFirst();
+    if (!box) throw notFound();
+    if (box.box_type === 'transport')
+      throw conflict('Conceda acesso à caixa de destino do transporte.');
+  }
   const owned = await db
     .selectFrom('mailboxes')
     .select('id')

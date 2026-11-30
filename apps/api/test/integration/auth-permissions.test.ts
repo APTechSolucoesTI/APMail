@@ -403,8 +403,14 @@ it('limita login a dez tentativas por IP, mesmo com e-mails diferentes', async (
   ).toBe(429);
 });
 it('persiste o agrupamento pessoal por domínio, valida booleanos e não altera outro usuário', async () => {
-  expect((await call('GET', '/api/preferences', cookieA)).json().mail_group_by_domain).toBe(false);
-  expect((await call('GET', '/api/preferences', cookieB)).json().mail_group_by_domain).toBe(false);
+  for (const session of [cookieA, cookieB])
+    expect((await call('GET', '/api/preferences', session)).json()).toMatchObject({
+      mail_group_by_domain: true,
+      mail_summary_enabled: true,
+    });
+  expect(
+    (await call('PUT', '/api/preferences', cookieB, { mail_group_by_domain: false })).statusCode,
+  ).toBe(200);
   expect(
     (await call('PUT', '/api/preferences', '', { mail_group_by_domain: true })).statusCode,
   ).toBe(401);
@@ -442,4 +448,49 @@ it('rejeita preferências vazias ou campos antigos sem gerar erro interno', asyn
   expect(
     (await call('PUT', '/api/preferences', cookieA, { mail_queues_enabled: false })).statusCode,
   ).toBe(400);
+});
+it('revoga a visibilidade operacional ao converter uma caixa em transporte', async () => {
+  const settings = {
+    tenant_id: tenantA,
+    name: 'POP3 QA',
+    receiving_protocol: 'pop3' as const,
+    username: 'qa',
+    imap_host: 'localhost',
+    smtp_host: 'localhost',
+  };
+  const [source, destination] = await db
+    .insertInto('mailboxes')
+    .values([
+      { ...settings, email_address: 'source-' + suffix + '@apmail.local' },
+      { ...settings, email_address: 'destination-' + suffix + '@apmail.local' },
+    ])
+    .returning('id')
+    .execute();
+  const id = source!.id;
+  await db
+    .insertInto('mailbox_members')
+    .values({
+      tenant_id: tenantA,
+      mailbox_id: id,
+      user_id: ownerA,
+      role: 'mailbox_admin',
+    })
+    .execute();
+  expect(
+    (
+      await call('PATCH', '/api/mailboxes/' + id, cookieA, {
+        box_type: 'transport',
+        transport_destination_id: destination!.id,
+      })
+    ).statusCode,
+  ).toBe(200);
+  expect((await call('GET', '/api/mailboxes/' + id, cookieA)).statusCode).toBe(404);
+  expect(
+    (await call('GET', '/api/mailboxes/' + id + '?configuration=true', cookieA)).statusCode,
+  ).toBe(200);
+  expect((await call('GET', '/api/mailboxes/' + id + '/members', cookieA)).json()).toEqual([]);
+  expect(
+    (await call('PUT', '/api/mailboxes/' + id + '/members/' + ownerA, cookieA, { role: 'editor' }))
+      .statusCode,
+  ).toBe(409);
 });

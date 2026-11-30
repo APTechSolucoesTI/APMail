@@ -122,6 +122,12 @@ export async function registerSuperAdmin(app: FastifyInstance, r: Resources) {
         'Contas superadmin não recebem acesso operacional às empresas.',
       );
     await r.db.transaction().execute(async (tx) => {
+      await tx
+        .selectFrom('tenants')
+        .select('id')
+        .where('id', '=', b.tenant_id)
+        .forUpdate()
+        .executeTakeFirstOrThrow();
       const member = await tx
         .selectFrom('tenant_members')
         .select(['role', 'access_profile_id'])

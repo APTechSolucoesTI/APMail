@@ -13,6 +13,7 @@ import {
   assertMailboxSlot,
   ensureLocalFolders,
   lockStorageTenant,
+  revokeTransportMailboxAccess,
   type DB,
 } from '@apmail/db';
 import { assertMailboxConnection, connectionSchema } from '../lib/mailbox-probe.js';
@@ -198,6 +199,10 @@ export async function registerMailboxRoutes(app: FastifyInstance, r: Resources) 
           }
         : input,
     );
+    if (b.box_type === 'transport') {
+      if (b.members.length) throw conflict('Conceda acesso à caixa de destino do transporte.');
+      b.owner_user_id = null;
+    }
     for (const m of b.members) await requireMember(c, r, m.user_id);
     await assertMailboxSlot(r.db, c.tenantId);
     if (b.receiving_protocol !== 'local') await assertMailboxConnection(r.env, b);
@@ -466,6 +471,7 @@ export async function registerMailboxRoutes(app: FastifyInstance, r: Resources) 
         .updateTable('mailboxes')
         .set({
           ...data,
+          ...(boxType === 'transport' ? { owner_user_id: null } : {}),
           ...(data.email_address
             ? {
                 domain_id: (
@@ -501,6 +507,8 @@ export async function registerMailboxRoutes(app: FastifyInstance, r: Resources) 
         .execute();
       if (protocol === 'pop3' && protocol !== previous.receiving_protocol)
         await ensureLocalFolders(tx, c.tenantId, id);
+      if (boxType === 'transport' && current.box_type !== 'transport')
+        await revokeTransportMailboxAccess(tx, c.tenantId, id, c.userId);
       if (password)
         await writeMailboxCredential(
           tx,

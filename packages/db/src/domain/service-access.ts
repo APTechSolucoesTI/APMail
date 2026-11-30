@@ -2,6 +2,26 @@ import { sql, type RawBuilder } from 'kysely';
 import type { Database } from './threads.js';
 import { profileAllowsMailbox, type MailboxPerm } from '@apmail/shared';
 
+export async function revokeTransportMailboxAccess(
+  db: Database,
+  tenantId: string,
+  mailboxId: string,
+  actorId: string,
+) {
+  await db
+    .deleteFrom('mailbox_members')
+    .where('tenant_id', '=', tenantId)
+    .where('mailbox_id', '=', mailboxId)
+    .execute();
+  await db
+    .updateTable('thread_service_invitations')
+    .set({ state: 'revoked', closed_at: new Date(), closed_by: actorId })
+    .where('tenant_id', '=', tenantId)
+    .where('mailbox_id', '=', mailboxId)
+    .where('state', '=', 'active')
+    .execute();
+}
+
 export function activeInvitationPredicate(
   tenantId: string,
   userId: string,
@@ -9,10 +29,12 @@ export function activeInvitationPredicate(
 ) {
   return sql<boolean>`exists(select 1 from thread_service_invitations si
     join threads invited on invited.id=si.thread_id and invited.tenant_id=si.tenant_id
+    join mailboxes mb on mb.id=invited.mailbox_id and mb.tenant_id=invited.tenant_id
     join tenant_members member on member.tenant_id=si.tenant_id and member.user_id=si.invitee_id
     join tenants company on company.id=si.tenant_id
     where si.tenant_id=${tenantId} and si.invitee_id=${userId} and si.thread_id=${threadId}
       and si.state='active' and member.status='active' and invited.manual_done_at is null and invited.queue_status<>'done'
+      and mb.box_type<>'transport' and mb.deleted_at is null
       and invited.deleted_at is null and company.deleted_at is null and company.suspended_at is null)`;
 }
 /** Additional operational boundary; mailbox/folder/profile access must still be checked. */

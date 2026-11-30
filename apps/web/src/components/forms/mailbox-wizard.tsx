@@ -475,7 +475,7 @@ export function MailboxWizard({ onDone }: { onDone: () => void }) {
                     owner_user_id: b.box_type === 'individual' ? b.owner_user_id : null,
                     transport_destination_id:
                       b.box_type === 'transport' ? b.transport_destination_id : null,
-                    members,
+                    members: b.box_type === 'transport' ? [] : members,
                   });
             const result = await api<Mailbox>(boxId ? '/mailboxes/' + boxId : '/mailboxes', {
               method: boxId ? 'PATCH' : 'POST',
