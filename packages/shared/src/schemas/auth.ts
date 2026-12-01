@@ -47,6 +47,7 @@ export const tenantSettingsSchema = z
     contact_mode: z.enum(['tenant', 'personal']).optional(),
     max_attachment_mb: z.number().int().min(1).max(25),
     sla_first_response_hours: z.number().int().min(1).max(720),
+    sla_first_response_minutes: z.number().int().min(1).max(43200),
     default_sync_days: mailboxSyncDaysSchema,
     allow_external_auto_forward: z.boolean(),
     default_invitation_mailbox_id: z.union([
@@ -56,6 +57,13 @@ export const tenantSettingsSchema = z
     ]),
   })
   .partial();
+export function firstResponseSlaMinutes(settings: unknown): number {
+  const sla = settings as {
+    sla_first_response_minutes?: number;
+    sla_first_response_hours?: number;
+  } | null;
+  return sla?.sla_first_response_minutes ?? (sla?.sla_first_response_hours ?? 24) * 60;
+}
 export const preferencesSchema = z
   .object({
     theme: z.enum(['light', 'dark']),

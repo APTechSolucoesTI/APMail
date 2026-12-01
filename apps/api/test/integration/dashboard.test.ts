@@ -440,3 +440,40 @@ it('limites e validações rejeitam datas inválidas e revelam mudanças de aces
   expect((await call('by-user', admin, params)).json()).toEqual([]);
   expect((await call('kpis', admin, params)).json()).toMatchObject({ active_users: 0 });
 });
+
+it('aplica o SLA de 30 minutos às filas, contadores e detalhes da conversa', async () => {
+  const at = new Date(Date.now() - 40 * 60000);
+  await db
+    .updateTable('messages')
+    .set({ message_at: at })
+    .where('thread_id', '=', threads.C!)
+    .execute();
+  await db
+    .updateTable('threads')
+    .set({ first_inbound_at: at, last_inbound_at: at })
+    .where('id', '=', threads.C!)
+    .execute();
+  const headers = { origin, cookie: cookies.get(owner)! };
+  const get = async (url: string) => {
+    const result = await app.inject({ method: 'GET', url, headers });
+    expect(result.statusCode).toBe(200);
+    return result.json();
+  };
+  const counts = '/api/mailboxes/' + box + '/queue-counts';
+  const queue = '/api/mailboxes/' + box + '/threads?view=queue&queue=overdue';
+  const detail = '/api/threads/' + threads.C;
+  const before = (await get(counts)).overdue;
+  expect((await get(detail)).thread.is_overdue).toBe(false);
+  const changed = await app.inject({
+    method: 'PATCH',
+    url: '/api/tenant',
+    headers,
+    payload: { settings: { sla_first_response_minutes: 30 } },
+  });
+  expect(changed.statusCode).toBe(200);
+  expect(changed.json().settings.sla_first_response_minutes).toBe(30);
+  expect((await get(detail)).thread.is_overdue).toBe(true);
+  expect((await get(queue)).items.map((item: { id: string }) => item.id)).toContain(threads.C);
+  expect((await get(counts)).overdue).toBe(before + 1);
+  expect((await call('kpis')).json<DashboardKpis>().overdue).toBe(before + 1);
+});

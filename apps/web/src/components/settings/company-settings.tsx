@@ -7,6 +7,7 @@ import { z } from 'zod';
 import {
   companyDetailsSchema,
   tenantSettingsSchema,
+  firstResponseSlaMinutes,
   mailboxSyncDaysSchema,
   MAILBOX_SYNC_OPTIONS,
   timezoneSchema,
@@ -113,7 +114,7 @@ export function CompanySettings() {
       description: 'Configure o prazo de resposta e o período de importação de novas caixas.',
       submitLabel: 'Salvar atendimento',
       schema: tenantSettingsSchema
-        .pick({ sla_first_response_hours: true, restrict_operators_to_assigned: true })
+        .pick({ sla_first_response_minutes: true, restrict_operators_to_assigned: true })
         .extend({
           archive_completed_after_days: z.coerce
             .number()
@@ -134,8 +135,8 @@ export function CompanySettings() {
           help: 'Vale para todas as caixas da empresa. Ao ativar, operadores veem apenas tickets atribuídos a eles e convites ativos. Desativado, eles veem os tickets permitidos pelo acesso de cada caixa.',
         },
         {
-          name: 'settings.sla_first_response_hours',
-          label: 'Prazo da primeira resposta (horas)',
+          name: 'settings.sla_first_response_minutes',
+          label: 'Prazo da primeira resposta (minutos)',
           type: 'number',
         },
         {
@@ -237,12 +238,12 @@ export function CompanySettings() {
                         contact_mode: 'tenant',
                         restrict_operators_to_assigned: false,
                         archive_completed_after_days: 0,
-                        sla_first_response_hours: 24,
                         default_sync_days: 90,
                         max_attachment_mb: 25,
                         allow_external_auto_forward: false,
                         default_invitation_mailbox_id: null,
                         ...q.data.settings,
+                        sla_first_response_minutes: firstResponseSlaMinutes(q.data.settings),
                       },
                     }}
                     fields={section.fields}

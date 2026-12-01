@@ -47,6 +47,23 @@ function setup(settings: Record<string, unknown> = registration.settings) {
     </QueryClientProvider>,
   );
 }
+it('converte o prazo em horas salvo e permite salvar 30 minutos', async () => {
+  setup();
+  fireEvent.mouseDown(await screen.findByRole('tab', { name: 'E-mail e contatos' }), {
+    button: 0,
+    ctrlKey: false,
+  });
+  const sla = screen.getByLabelText('Prazo da primeira resposta (minutos)');
+  expect(sla).toHaveValue(480);
+  fireEvent.change(sla, { target: { value: '30' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Salvar atendimento' }));
+  await waitFor(() =>
+    expect(api).toHaveBeenCalledWith('/tenant', {
+      method: 'PATCH',
+      body: { settings: expect.objectContaining({ sla_first_response_minutes: 30 }) },
+    }),
+  );
+});
 it.each([
   ['1825', '5 anos'],
   ['3650', '10 anos'],
@@ -65,7 +82,7 @@ it.each([
       method: 'PATCH',
       body: {
         settings: {
-          sla_first_response_hours: 8,
+          sla_first_response_minutes: 480,
           default_sync_days: Number(value),
           archive_completed_after_days: 0,
           restrict_operators_to_assigned: false,
@@ -92,7 +109,7 @@ it('saves operator restriction even when older settings are incomplete', async (
       expect.objectContaining({
         body: {
           settings: {
-            sla_first_response_hours: 24,
+            sla_first_response_minutes: 1440,
             default_sync_days: 90,
             archive_completed_after_days: 0,
             restrict_operators_to_assigned: true,
@@ -160,7 +177,7 @@ it('saves the import period as a number without overwriting other settings', asy
       method: 'PATCH',
       body: {
         settings: {
-          sla_first_response_hours: 8,
+          sla_first_response_minutes: 480,
           default_sync_days: 365,
           archive_completed_after_days: 30,
           restrict_operators_to_assigned: false,

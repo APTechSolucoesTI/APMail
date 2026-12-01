@@ -16,7 +16,13 @@ import {
   invitationAllowsPermission,
   operatorThreadPredicate,
 } from '@apmail/db';
-import { toBullJobId, externalParticipants, type Address, type MailboxPerm } from '@apmail/shared';
+import {
+  toBullJobId,
+  externalParticipants,
+  firstResponseSlaMinutes,
+  type Address,
+  type MailboxPerm,
+} from '@apmail/shared';
 import {
   requireTenant,
   requireTenantAdmin,
@@ -416,9 +422,7 @@ export async function registerMailRoutes(app: FastifyInstance, r: Resources) {
       .select('settings')
       .where('id', '=', c.tenantId)
       .executeTakeFirstOrThrow();
-    const sla = Number(
-      (tenant.settings as { sla_first_response_hours?: number }).sla_first_response_hours ?? 24,
-    );
+    const slaMinutes = firstResponseSlaMinutes(tenant.settings);
     const box = await r.db
       .selectFrom('mailboxes')
       .select([
@@ -513,12 +517,12 @@ export async function registerMailRoutes(app: FastifyInstance, r: Resources) {
         is_assignee_overdue:
           !!servicePeriod &&
           !!visibleThread.last_inbound_at &&
-          servicePeriod.started_at.getTime() < Date.now() - sla * 3600000,
+          servicePeriod.started_at.getTime() < Date.now() - slaMinutes * 60000,
         is_overdue:
           !thread.queue_excluded &&
           ['to_reply', 'in_progress'].includes(thread.queue_status) &&
           !!visibleThread.last_inbound_at &&
-          visibleThread.last_inbound_at.getTime() < Date.now() - sla * 3600000,
+          visibleThread.last_inbound_at.getTime() < Date.now() - slaMinutes * 60000,
       },
       messages: messages.map((m) => ({
         ...m,

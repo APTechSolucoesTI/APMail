@@ -1,6 +1,6 @@
 import { readableFolders } from '../../authz/folders.js';
 import { z } from 'zod';
-import { dashboardQuerySchema } from '@apmail/shared';
+import { dashboardQuerySchema, firstResponseSlaMinutes } from '@apmail/shared';
 import { requireTenant, forbidden, type RequestContext } from '../../authz/context.js';
 import { requireMailboxPerm } from '../../authz/guards.js';
 import type { Resources } from '../resources.js';
@@ -13,7 +13,7 @@ export type DashboardScope = {
   filtered: boolean;
   userId: string | null;
   viewerUserId: string;
-  sla: number;
+  slaMinutes: number;
   limit: number;
   folderScopes: { mailboxId: string; folders: string[] | null }[];
 };
@@ -122,9 +122,7 @@ export async function dashboardScope(
     to,
     filtered: !!q.mailbox_id,
     userId: personal ? c.userId : (q.user_id ?? null),
-    sla: Number(
-      (tenant.settings as { sla_first_response_hours?: number }).sla_first_response_hours ?? 24,
-    ),
+    slaMinutes: firstResponseSlaMinutes(tenant.settings),
     limit: q.limit,
     folderScopes,
   };
