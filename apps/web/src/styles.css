@@ -307,6 +307,31 @@
     content: attr(data-placeholder);
     @apply pointer-events-none float-left h-0 text-muted-foreground;
   }
+  /* The composer keeps the original colors in the serialized email. */
+  .dark .mail-editor-content {
+    background: #f2f1ee;
+    color: #111827;
+    filter: invert(1);
+  }
+  .dark .mail-editor-content img {
+    filter: invert(1);
+  }
+  .dark .mail-editor-content .tiptap a {
+    color: #bf6024;
+  }
+  .dark .mail-editor-content .tiptap blockquote,
+  .dark .mail-editor-content .tiptap p.is-editor-empty:first-child::before {
+    color: #667085;
+  }
+  .dark .mail-editor-content .tiptap th {
+    background: #e4e7ec;
+  }
+  .dark .mail-editor-content .tiptap :is(td, th) {
+    border-color: #c4c9d1;
+  }
+  .dark .mail-editor-content .decoration-destructive {
+    text-decoration-color: #10aaa1;
+  }
   .storage-quota-bar {
     appearance: none;
     border: 0;

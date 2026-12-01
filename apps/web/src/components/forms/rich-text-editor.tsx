@@ -666,7 +666,7 @@ export function RichTextEditor({
       )}
     >
       {toolbarContainer ? createPortal(toolbar, toolbarContainer) : toolbar}
-      <EditorContent editor={editor} />
+      <EditorContent editor={editor} className={ribbon ? 'mail-editor-content' : undefined} />
       {ribbon && spellcheck && <ComposerSpellcheck editor={editor} />}
       <Dialog
         open={!!dialog}

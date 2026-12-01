@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState, useEffect } from 'react';
 import DOMPurify from 'dompurify';
 import { Button } from '@/components/ui/button';
+import { useTheme } from '@/components/layout/theme-provider';
 export function EmailBodyFrame({
   html,
   cidMap,
@@ -10,6 +11,7 @@ export function EmailBodyFrame({
   cidMap: Record<string, string>;
   loadRemoteImages?: boolean;
 }) {
+  const { dark } = useTheme();
   const [showImages, setShowImages] = useState(false),
     frame = useRef<HTMLIFrameElement>(null);
   const { srcDoc, hasRemote } = useMemo(() => {
@@ -42,9 +44,28 @@ export function EmailBodyFrame({
       "; base-uri 'none'; form-action 'none'";
     return {
       hasRemote,
-      srcDoc: `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${csp}"><style>body{font:14px/1.5 Inter,system-ui,sans-serif;color:#111827;background:white;margin:0;overflow-wrap:anywhere}#apmail-content{display:flow-root;padding:16px}img{max-width:100%;height:auto}table{max-width:100%}blockquote{border-left:3px solid #E4E7EC;margin-left:0;padding-left:16px;color:#667085}a{color:#137A98}pre{white-space:pre-wrap}</style></head><body><div id="apmail-content">${doc.body.innerHTML}</div></body></html>`,
+      srcDoc: `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${csp}"><style>
+        body{font:14px/1.5 Inter,system-ui,sans-serif;color:#111827;background:white;margin:0;overflow-wrap:anywhere}
+        #apmail-content{display:flow-root;padding:16px}
+        img{max-width:100%;height:auto}
+        table{max-width:100%}
+        blockquote{border-left:3px solid #E4E7EC;margin-left:0;padding-left:16px;color:#667085}
+        a{color:#137A98}
+        pre{white-space:pre-wrap}
+        ${
+          dark
+            ? `
+          body{background:#0d0e11}
+          #apmail-content{background:#f2f1ee;filter:invert(1)}
+          img{filter:invert(1)!important}
+          blockquote{border-color:#c4c9d1}
+          a{color:#bf6024}
+        `
+            : ''
+        }
+      </style></head><body><div id="apmail-content">${doc.body.innerHTML}</div></body></html>`,
     };
-  }, [html, cidMap, showImages, loadRemoteImages]);
+  }, [html, cidMap, showImages, loadRemoteImages, dark]);
   useEffect(() => {
     const element = frame.current;
     if (!element) return;
@@ -95,7 +116,7 @@ export function EmailBodyFrame({
         title="Conteúdo do e-mail"
         sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox"
         srcDoc={srcDoc}
-        className="block min-h-20 w-full border-0 bg-white"
+        className="block min-h-20 w-full border-0 bg-card"
       />
     </div>
   );
