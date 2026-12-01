@@ -1,4 +1,5 @@
 import { refreshTenantQueues } from './handlers/refresh-tenant-queues.js';
+import { archiveCompletedMail } from './handlers/archive-completed-mail.js';
 import {
   handleIntegrationWebhook,
   sweepIntegrationWebhooks,
@@ -116,6 +117,8 @@ const workers = QUEUE_NAMES.map(
             job.attemptsMade + 1 >= (job.opts.attempts ?? 1),
           );
         if (name === 'maintenance' && job.name === 'ensure-schedulers') return ensureSchedulers(r);
+        if (name === 'maintenance' && job.name === 'archive-completed-mail')
+          return archiveCompletedMail(r);
         if (name === 'maintenance' && job.name === 'sweep-outbox') return sweepOutbox(r);
         if (name === 'google-meet-sync') return handleGoogleMeet(r, job.data);
         if (name === 'calendar-reminders') {
@@ -317,6 +320,7 @@ async function registerMaintenance() {
     ['ensure-schedulers', 300000],
     ['cleanup-uploads', 3600000],
     ['purge-retained-mail', 300000],
+    ['archive-completed-mail', 120000],
     ['cleanup-auth', 86400000],
   ] as const) {
     if (!(await resources.queues.maintenance.getJobScheduler(name)))

@@ -84,6 +84,7 @@ export async function changeThread(
           : action === 'reopen'
             ? {
                 manual_done_at: null,
+                auto_archived_at: null,
                 service_started_at: null,
                 queue_excluded: false,
                 history_queue_eligible: true,
@@ -160,6 +161,7 @@ export async function bulkQueue(
               ? { manual_done_at: new Date() }
               : {
                   manual_done_at: null,
+                  auto_archived_at: null,
                   service_started_at: null,
                   queue_excluded: false,
                   history_queue_eligible: true,

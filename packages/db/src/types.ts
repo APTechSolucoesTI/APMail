@@ -1395,6 +1395,7 @@ export interface ThreadPersonalLabels {
 export interface Threads {
   assigned_at: Timestamp | null;
   assigned_to: string | null;
+  auto_archived_at: Timestamp | null;
   created_at: Generated<Timestamp>;
   deleted_at: Timestamp | null;
   first_inbound_at: Timestamp | null;

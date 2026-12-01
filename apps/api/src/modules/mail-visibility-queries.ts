@@ -136,6 +136,7 @@ export async function listThreads(
       sql`exists(select 1 from mailboxes enabled where enabled.id=t.mailbox_id and enabled.tenant_id=${c.tenantId} and enabled.queues_enabled)`,
     );
     conditions.push(sql`not t.queue_excluded`);
+    conditions.push(sql`t.auto_archived_at is null`);
     if (q.queue === 'overdue') conditions.push(sql`t.queue_status in ('to_reply','in_progress')`);
     else if (q.queue) conditions.push(sql`t.queue_status=${q.queue}::queue_status`);
     else conditions.push(sql`t.queue_status!='none'`);
@@ -282,7 +283,7 @@ export async function queueCounts(
  count(*) filter(where box.queues_enabled and not t.queue_excluded and t.queue_status='in_progress')::int as in_progress,
  count(*) filter(where box.queues_enabled and not t.queue_excluded and t.queue_status='awaiting_reply')::int as awaiting_reply,
  count(*) filter(where box.queues_enabled and not t.queue_excluded and t.queue_status='scheduled')::int as scheduled,
- count(*) filter(where box.queues_enabled and not t.queue_excluded and t.queue_status='done' and t.queue_status_changed_at>=now()-interval '7 days')::int as done_7d,
+ count(*) filter(where box.queues_enabled and not t.queue_excluded and t.auto_archived_at is null and t.queue_status='done' and t.queue_status_changed_at>=now()-interval '7 days')::int as done_7d,
  count(*) filter(where box.queues_enabled and not t.queue_excluded and t.queue_status in ('to_reply','in_progress') and v.last_inbound_at<now()-make_interval(hours=>coalesce((tenant.settings->>'sla_first_response_hours')::int,24)))::int as overdue,
  count(*) filter(where v.inbox_at>coalesce(us.last_read_at,'-infinity'::timestamptz))::int as unread_inbox
  from threads t join visible v on v.thread_id=t.id join mailboxes box on box.id=t.mailbox_id and box.tenant_id=t.tenant_id join tenants tenant on tenant.id=t.tenant_id left join thread_user_state us on us.thread_id=t.id and us.tenant_id=${c.tenantId} and us.user_id=${c.userId}

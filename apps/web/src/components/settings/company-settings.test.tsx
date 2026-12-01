@@ -28,6 +28,7 @@ const registration = {
     contact_mode: 'tenant',
     max_attachment_mb: 20,
     default_sync_days: 90,
+    archive_completed_after_days: 0,
     sla_first_response_hours: 8,
     allow_external_auto_forward: false,
     default_invitation_mailbox_id: null,
@@ -66,6 +67,7 @@ it.each([
         settings: {
           sla_first_response_hours: 8,
           default_sync_days: Number(value),
+          archive_completed_after_days: 0,
           restrict_operators_to_assigned: false,
         },
       },
@@ -92,6 +94,7 @@ it('saves operator restriction even when older settings are incomplete', async (
           settings: {
             sla_first_response_hours: 24,
             default_sync_days: 90,
+            archive_completed_after_days: 0,
             restrict_operators_to_assigned: true,
           },
         },
@@ -148,6 +151,9 @@ it('saves the import period as a number without overwriting other settings', asy
   fireEvent.change(screen.getByLabelText('Período de importação inicial'), {
     target: { value: '365' },
   });
+  fireEvent.change(screen.getByLabelText('Arquivar concluídos após (dias)'), {
+    target: { value: '30' },
+  });
   fireEvent.click(screen.getByRole('button', { name: 'Salvar atendimento' }));
   await waitFor(() =>
     expect(api).toHaveBeenCalledWith('/tenant', {
@@ -156,6 +162,7 @@ it('saves the import period as a number without overwriting other settings', asy
         settings: {
           sla_first_response_hours: 8,
           default_sync_days: 365,
+          archive_completed_after_days: 30,
           restrict_operators_to_assigned: false,
         },
       },

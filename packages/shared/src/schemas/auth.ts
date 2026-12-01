@@ -43,6 +43,7 @@ export const tenantSettingsSchema = z
   .object({
     mail_queues_enabled: z.boolean().optional(),
     restrict_operators_to_assigned: z.boolean().optional(),
+    archive_completed_after_days: z.number().int().min(0).max(365).optional(),
     contact_mode: z.enum(['tenant', 'personal']).optional(),
     max_attachment_mb: z.number().int().min(1).max(25),
     sla_first_response_hours: z.number().int().min(1).max(720),

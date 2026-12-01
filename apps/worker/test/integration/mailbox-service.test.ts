@@ -21,6 +21,7 @@ import type { Selectable } from 'kysely';
 import { envSchema } from '../../src/env.js';
 import { ingestMessage } from '../../src/imap/ingest-message.js';
 import { handlePop3Sync } from '../../src/handlers/pop3-sync.js';
+import { archiveCompletedMail } from '../../src/handlers/archive-completed-mail.js';
 const url = process.env.DATABASE_URL_TEST!,
   redisUrl = process.env.REDIS_URL_TEST!;
 if (
@@ -282,6 +283,84 @@ it('transports POP3 to the destination once, retaining MIME and blocking cycles'
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }
+});
+it('archives old completed POP conversations from their last receipt and keeps their status', async () => {
+  const pop = await db
+    .insertInto('mailboxes')
+    .values({
+      tenant_id: tenant,
+      name: 'Arquivo QA',
+      email_address: 'arquivo@ingest.test',
+      username: 'qa',
+      imap_host: 'localhost',
+      smtp_host: 'localhost',
+      receiving_protocol: 'pop3',
+    })
+    .returningAll()
+    .executeTakeFirstOrThrow();
+  const folder = await ensureLocalFolders(db, tenant, pop.id);
+  await db
+    .updateTable('tenants')
+    .set({ settings: { archive_completed_after_days: 30 } })
+    .where('id', '=', tenant)
+    .execute();
+  const add = async (daysAgo: number, status: 'done' | 'to_reply') => {
+    const date = new Date(Date.now() - daysAgo * 86400000);
+    const thread = await db
+      .insertInto('threads')
+      .values({
+        tenant_id: tenant,
+        mailbox_id: pop.id,
+        queue_status: status,
+        last_inbound_at: date,
+        manual_done_at: status === 'done' ? new Date() : null,
+      })
+      .returning('id')
+      .executeTakeFirstOrThrow();
+    await db
+      .insertInto('messages')
+      .values({
+        tenant_id: tenant,
+        mailbox_id: pop.id,
+        thread_id: thread.id,
+        folder_id: folder.id,
+        direction: 'inbound',
+        message_id_header: randomUUID(),
+        message_at: date,
+      })
+      .execute();
+    return thread.id;
+  };
+  const old = await add(31, 'done'),
+    recent = await add(29, 'done'),
+    pending = await add(40, 'to_reply');
+  await archiveCompletedMail(r);
+  await archiveCompletedMail(r);
+  const archive = await db
+    .selectFrom('folders')
+    .select('id')
+    .where('mailbox_id', '=', pop.id)
+    .where('name', '=', 'Arquivados')
+    .executeTakeFirstOrThrow();
+  const messages = await db
+    .selectFrom('messages')
+    .select(['thread_id', 'folder_id'])
+    .where('mailbox_id', '=', pop.id)
+    .execute();
+  expect(new Map(messages.map((m) => [m.thread_id, m.folder_id]))).toEqual(
+    new Map([
+      [old, archive.id],
+      [recent, folder.id],
+      [pending, folder.id],
+    ]),
+  );
+  const thread = await db
+    .selectFrom('threads')
+    .select(['queue_status', 'auto_archived_at'])
+    .where('id', '=', old)
+    .executeTakeFirstOrThrow();
+  expect(thread.queue_status).toBe('done');
+  expect(thread.auto_archived_at).toBeInstanceOf(Date);
 });
 it('old IMAP history and archive imports keep existing assignments untouched', async () => {
   for (const options of [

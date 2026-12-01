@@ -37,6 +37,7 @@ export async function refreshThreadAggregates(db: Database, threadId: string): P
       'threads.mailbox_id',
       'threads.manual_done_at',
       'threads.last_inbound_at',
+      'threads.auto_archived_at',
       'threads.service_started_at',
       'b.email_address',
       'b.aliases',
@@ -90,6 +91,10 @@ export async function refreshThreadAggregates(db: Database, threadId: string): P
       last_message_at: last?.message_at ?? null,
       first_inbound_at: firstInbound,
       last_inbound_at: lastInbound,
+      auto_archived_at:
+        lastInbound && (!thread.last_inbound_at || lastInbound > thread.last_inbound_at)
+          ? null
+          : thread.auto_archived_at,
       service_started_at:
         thread.service_started_at &&
         lastInbound &&

@@ -115,9 +115,18 @@ export function CompanySettings() {
       schema: tenantSettingsSchema
         .pick({ sla_first_response_hours: true, restrict_operators_to_assigned: true })
         .extend({
+          archive_completed_after_days: z.coerce
+            .number()
+            .pipe(tenantSettingsSchema.shape.archive_completed_after_days.unwrap().unwrap()),
           default_sync_days: z.coerce.number().pipe(mailboxSyncDaysSchema).optional(),
         }),
       fields: [
+        {
+          name: 'settings.archive_completed_after_days',
+          label: 'Arquivar concluídos após (dias)',
+          type: 'number',
+          help: 'Contagem desde o último e-mail recebido. Vale para caixas POP3 e locais da empresa. Use 0 para desativar.',
+        },
         {
           name: 'settings.restrict_operators_to_assigned',
           label: 'Operadores da caixa só podem ver seus tickets',
@@ -227,6 +236,7 @@ export function CompanySettings() {
                       settings: {
                         contact_mode: 'tenant',
                         restrict_operators_to_assigned: false,
+                        archive_completed_after_days: 0,
                         sla_first_response_hours: 24,
                         default_sync_days: 90,
                         max_attachment_mb: 25,
