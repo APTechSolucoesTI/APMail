@@ -114,7 +114,11 @@ export function CompanySettings() {
       description: 'Configure o prazo de resposta e o período de importação de novas caixas.',
       submitLabel: 'Salvar atendimento',
       schema: tenantSettingsSchema
-        .pick({ sla_first_response_minutes: true, restrict_operators_to_assigned: true })
+        .pick({
+          sla_first_response_minutes: true,
+          restrict_operators_to_assigned: true,
+          overdue_queue_label: true,
+        })
         .extend({
           archive_completed_after_days: z.coerce
             .number()
@@ -138,6 +142,12 @@ export function CompanySettings() {
           name: 'settings.sla_first_response_minutes',
           label: 'Prazo da primeira resposta (minutos)',
           type: 'number',
+          help: 'Conta somente dentro do horário de acesso do responsável (Usuários → Horário de acesso).',
+        },
+        {
+          name: 'settings.overdue_queue_label',
+          label: 'Nome da fila de atrasados',
+          help: 'Aparece no menu, nos selos e no painel. Ex.: Responder Urgente. Em branco usa "Fora do SLA".',
         },
         {
           name: 'settings.default_sync_days',
@@ -237,6 +247,7 @@ export function CompanySettings() {
                       settings: {
                         contact_mode: 'tenant',
                         restrict_operators_to_assigned: false,
+                        overdue_queue_label: '',
                         archive_completed_after_days: 0,
                         default_sync_days: 90,
                         max_attachment_mb: 25,

@@ -48,8 +48,8 @@ export const tenantSettingsSchema = z
     max_attachment_mb: z.number().int().min(1).max(25),
     sla_first_response_hours: z.number().int().min(1).max(720),
     sla_first_response_minutes: z.number().int().min(1).max(43200),
-    /** Company wording for the overdue queue (default "Fora do SLA"). */
-    overdue_queue_label: z.string().trim().min(1).max(40),
+    /** Company wording for the overdue queue; empty keeps "Fora do SLA". */
+    overdue_queue_label: z.string().trim().max(40),
     default_sync_days: mailboxSyncDaysSchema,
     allow_external_auto_forward: z.boolean(),
     default_invitation_mailbox_id: z.union([
