@@ -162,7 +162,7 @@ sha256sum "backups/apmail-$stamp.dump" "backups/storage-$stamp.tar.gz" > "backup
 
 Agende no host ou no Dokploy, mantenha cópia fora do servidor e monitore falhas. Preserve os segredos usados nesse backup em cofre. Redis pode ser incluído por snapshot/AOF do volume; jobs de envio são reconstruídos do Postgres pelo watchdog, mas manter Redis também preserva seus estados operacionais.
 
-O script `scripts/backup-production.sh PROJETO_COMPOSE /diretorio/absoluto` automatiza o conjunto consistente: pausa API/worker, exporta banco e arquivos, salva snapshot Redis e as duas chaves em arquivo privado, calcula checksums e retoma os escritores mesmo se ocorrer falha. Usa os rótulos do projeto para encontrar exatamente seus serviços, sem acessar outros projetos; `flock` impede sobreposição. O diretório é privado e contém segredos. Leve uma cópia para armazenamento externo e guarde as chaves em cofre; backup no mesmo servidor não protege contra perda do host. Confira o log após cada execução.
+O script `scripts/backup-production.sh PROJETO_COMPOSE /diretorio/absoluto` remove cópias com mais de cinco dias pela data UTC da pasta. Depois pausa API e worker, exporta banco e arquivos e salva o snapshot Redis e as duas chaves em arquivo privado. A rotina retoma os serviços após a captura, antes de calcular e verificar os checksums. Em caso de erro ou interrupção tratável, tenta retomar cada serviço e registra falhas de reinício no log. A opção `--prune-only` aplica apenas a retenção, sem pausar serviços. As duas modalidades compartilham o mesmo bloqueio de execução. Mantenha uma cópia externa e guarde as chaves em cofre.
 
 Restaure primeiro em uma stack com outro nome (`docker compose -p apmail-restore ...`), seus próprios volumes e a **mesma chave de credenciais**. A aplicação deve estar parada. Exemplos para a stack de destino, após conferir seu nome e arquivos de ambiente:
 
@@ -195,7 +195,7 @@ ssh -L 8081:127.0.0.1:8081 administrador@192.168.3.106
 
 O túnel local é opcional para diagnóstico. Na atualização, preserve os valores atuais de `APP_URL`, SMTP, segredos, volumes e configuração de domínio no Dokploy. Nenhuma caixa de QA deve ser copiada para produção.
 
-Backup diário às **03h, fuso do host -03**, no crontab do usuário administrador. Script: `/home/administrador/apmail-next/scripts/backup-production.sh`; destino: `/home/administrador/apmail-next/.data/backups/production`; log: `backup.log` nesse diretório. API/worker pausam brevemente para manter banco e arquivos consistentes. Primeiro backup e restauração do proprietário em banco separado aprovados; banco de restauração removido depois da conferência. Os conjuntos incluem chaves privadas: mantenha cópia fora do host/cofre, monitore o log e planeje retenção conforme o espaço disponível. Não foi configurado armazenamento externo.
+O crontab do usuário administrador roda o backup diário às **03h no fuso do servidor**. O script fica em `/home/administrador/apmail-next/scripts/backup-production.sh` e grava os conjuntos e o `backup.log` em `/home/administrador/apmail-next/.data/backups/production`. A duração da pausa de API e worker acompanha a cópia do banco, dos arquivos e do Redis. A retenção local é de cinco dias. Os conjuntos incluem chaves privadas. Confira regularmente a conclusão do backup e a disponibilidade de uma cópia externa.
 
 A validação completa de e-mail usa provedores GreenMail/Mailpit isolados. Esses provedores não fazem parte da instalação gerenciada. Veja as evidências em [PROGRESSO.md](PROGRESSO.md).
 
