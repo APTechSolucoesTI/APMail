@@ -1,4 +1,5 @@
 import { cva } from 'class-variance-authority';
+import { useOverdueQueueLabel } from '@/lib/auth';
 import {
   AlarmClock,
   CheckCircle2,
@@ -65,12 +66,18 @@ export function QueueStatusBadge({ status }: { status: QueueStatus }) {
   return <StatusBadge label={QUEUE_LABELS[status]} variant={variant} icon={icon} />;
 }
 export function OverdueBadge({ scope }: { scope?: 'mailbox' | 'assignee' } = {}) {
+  const named = useOverdueQueueLabel();
+  // A company wording (e.g. "Responder Urgente") replaces the technical SLA term everywhere.
   const label =
-    scope === 'mailbox'
-      ? 'Fora do SLA da caixa'
-      : scope === 'assignee'
-        ? 'Fora do SLA do responsável'
-        : 'Fora do SLA';
+    named !== 'Fora do SLA'
+      ? scope === 'assignee'
+        ? named + ' (responsável)'
+        : named
+      : scope === 'mailbox'
+        ? 'Fora do SLA da caixa'
+        : scope === 'assignee'
+          ? 'Fora do SLA do responsável'
+          : 'Fora do SLA';
   return <StatusBadge label={label} icon={AlarmClock} variant="danger" />;
 }
 export function MailboxStatusBadge({

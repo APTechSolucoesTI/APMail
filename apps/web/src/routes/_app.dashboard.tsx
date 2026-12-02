@@ -1,4 +1,4 @@
-import { useMailQueues } from '@/lib/auth';
+import { useMailQueues, useOverdueQueueLabel } from '@/lib/auth';
 import { useState, type ReactNode } from 'react';
 import { createFileRoute } from '@tanstack/react-router';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
@@ -160,6 +160,7 @@ function Dashboard() {
     tenantId = useTenantId(),
     me = useQuery(meQuery);
   const showQueues = useMailQueues(search.mailboxId);
+  const overdueLabel = useOverdueQueueLabel();
   const boxes = useQuery({
     queryKey: ['mailboxes', tenantId],
     queryFn: () => api<Mailbox[]>('/mailboxes'),
@@ -397,7 +398,9 @@ function Dashboard() {
                         boxes={selected}
                       />
                       <KpiCard
-                        label="Fora do SLA da caixa"
+                        label={
+                          overdueLabel === 'Fora do SLA' ? 'Fora do SLA da caixa' : overdueLabel
+                        }
                         value={values.overdue}
                         icon={AlarmClock}
                         danger={values.overdue > 0}
