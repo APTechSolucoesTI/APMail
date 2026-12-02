@@ -16,13 +16,7 @@ import {
   invitationAllowsPermission,
   operatorThreadPredicate,
 } from '@apmail/db';
-import {
-  toBullJobId,
-  externalParticipants,
-  firstResponseSlaMinutes,
-  type Address,
-  type MailboxPerm,
-} from '@apmail/shared';
+import { toBullJobId, externalParticipants, type Address, type MailboxPerm } from '@apmail/shared';
 import {
   requireTenant,
   requireTenantAdmin,
@@ -202,7 +196,7 @@ export async function registerMailRoutes(app: FastifyInstance, r: Resources) {
         'f.delimiter',
         (configuration
           ? sql<number>`0`
-          : sql<number>`(select count(distinct t.id)::int from messages m join threads t on t.id=m.thread_id left join thread_user_state us on us.thread_id=t.id and us.user_id=${c.userId} where m.folder_id=f.id and m.deleted_at is null and ${operatorThreadPredicate(c.tenantId, c.userId, sql`m.thread_id`, sql`m.mailbox_id`)} and (t.last_inbound_at > coalesce(us.last_read_at,'-infinity'::timestamptz) or (m.is_mdn and ${unreadInbound} and m.message_at>coalesce(us.last_read_at,'-infinity'::timestamptz))))`
+          : sql<number>`(select count(distinct t.id)::int from messages m join threads t on t.id=m.thread_id where m.folder_id=f.id and m.deleted_at is null and ${operatorThreadPredicate(c.tenantId, c.userId, sql`m.thread_id`, sql`m.mailbox_id`)} and (t.last_inbound_at > coalesce(t.last_read_at,'-infinity'::timestamptz) or (m.is_mdn and ${unreadInbound} and m.message_at>coalesce(t.last_read_at,'-infinity'::timestamptz))))`
         ).as('unread_count'),
       ])
       .where('f.tenant_id', '=', c.tenantId)
@@ -363,7 +357,7 @@ export async function registerMailRoutes(app: FastifyInstance, r: Resources) {
     }));
     const state = await r.db
       .selectFrom('thread_user_state')
-      .select(['is_pinned', 'last_read_at'])
+      .select(['is_pinned'])
       .where('tenant_id', '=', c.tenantId)
       .where('thread_id', '=', thread.id)
       .where('user_id', '=', c.userId)
@@ -417,12 +411,6 @@ export async function registerMailRoutes(app: FastifyInstance, r: Resources) {
           .where('id', '=', thread.assigned_to)
           .executeTakeFirst()
       : null;
-    const tenant = await r.db
-      .selectFrom('tenants')
-      .select('settings')
-      .where('id', '=', c.tenantId)
-      .executeTakeFirstOrThrow();
-    const slaMinutes = firstResponseSlaMinutes(tenant.settings);
     const box = await r.db
       .selectFrom('mailboxes')
       .select([
@@ -499,6 +487,16 @@ export async function registerMailRoutes(app: FastifyInstance, r: Resources) {
             last_outbound_at: outbound.at(-1)?.message_at ?? null,
             first_response_at: null,
           };
+    // Business-hours SLA: same database rule used by lists, counters and dashboards.
+    const waiting =
+      !thread.queue_excluded && ['to_reply', 'in_progress'].includes(thread.queue_status);
+    const sla = (
+      await sql<{ is_overdue: boolean; is_assignee_overdue: boolean }>`select
+        (${waiting} and coalesce(sla_is_overdue(${c.tenantId}::uuid,${thread.mailbox_id}::uuid,${thread.assigned_to}::uuid,${visibleThread.last_inbound_at}::timestamptz),false)) as is_overdue,
+        (${!!servicePeriod && !!visibleThread.last_inbound_at} and coalesce(sla_is_overdue(${c.tenantId}::uuid,${thread.mailbox_id}::uuid,${thread.assigned_to}::uuid,${servicePeriod?.started_at ?? null}::timestamptz),false)) as is_assignee_overdue`.execute(
+        r.db,
+      )
+    ).rows[0]!;
     return {
       contacts: await resolveContacts(
         r.db,
@@ -514,15 +512,7 @@ export async function registerMailRoutes(app: FastifyInstance, r: Resources) {
         ...visibleThread,
         ...taskCounts,
         assigned_to: assignee ?? null,
-        is_assignee_overdue:
-          !!servicePeriod &&
-          !!visibleThread.last_inbound_at &&
-          servicePeriod.started_at.getTime() < Date.now() - slaMinutes * 60000,
-        is_overdue:
-          !thread.queue_excluded &&
-          ['to_reply', 'in_progress'].includes(thread.queue_status) &&
-          !!visibleThread.last_inbound_at &&
-          visibleThread.last_inbound_at.getTime() < Date.now() - slaMinutes * 60000,
+        ...sla,
       },
       messages: messages.map((m) => ({
         ...m,
@@ -552,7 +542,7 @@ export async function registerMailRoutes(app: FastifyInstance, r: Resources) {
       is_pinned: thread.is_pinned_global || (state?.is_pinned ?? false),
       is_pinned_personal: state?.is_pinned ?? false,
       is_pinned_global: thread.is_pinned_global,
-      last_read_at: state?.last_read_at ?? null,
+      last_read_at: thread.last_read_at ?? null,
       pending_outbox: await r.db
         .selectFrom('outbox as o')
         .innerJoin('users as u', 'u.id', 'o.created_by')
@@ -598,29 +588,36 @@ export async function registerMailRoutes(app: FastifyInstance, r: Resources) {
         mailEvents(r, thread.mailbox_id, [thread.id]);
         return result;
       }
+      if (action !== 'pin') {
+        // Shared by every user with access to the mailbox conversation.
+        const read = await r.db
+          .updateTable('threads')
+          .set({ last_read_at: action === 'read' ? new Date() : null })
+          .where('id', '=', thread.id)
+          .where('tenant_id', '=', c.tenantId)
+          .returning('last_read_at')
+          .executeTakeFirstOrThrow();
+        const personal = await r.db
+          .selectFrom('thread_user_state')
+          .select('is_pinned')
+          .where('thread_id', '=', thread.id)
+          .where('user_id', '=', c.userId)
+          .executeTakeFirst();
+        mailEvents(r, thread.mailbox_id, [thread.id]);
+        return { is_pinned: personal?.is_pinned ?? false, last_read_at: read.last_read_at };
+      }
       const state = await r.db
         .insertInto('thread_user_state')
-        .values({
-          thread_id: thread.id,
-          tenant_id: c.tenantId,
-          user_id: c.userId,
-          ...(action === 'pin'
-            ? { is_pinned: true }
-            : { last_read_at: action === 'read' ? new Date() : null }),
-        })
+        .values({ thread_id: thread.id, tenant_id: c.tenantId, user_id: c.userId, is_pinned: true })
         .onConflict((oc) =>
           oc
             .columns(['thread_id', 'user_id'])
-            .doUpdateSet(
-              action === 'pin'
-                ? { is_pinned: sql`not thread_user_state.is_pinned` }
-                : { last_read_at: action === 'read' ? new Date() : null },
-            ),
+            .doUpdateSet({ is_pinned: sql`not thread_user_state.is_pinned` }),
         )
-        .returning(['is_pinned', 'last_read_at'])
+        .returning(['is_pinned'])
         .executeTakeFirstOrThrow();
       mailEvents(r, thread.mailbox_id, [thread.id], c.userId);
-      return state;
+      return { ...state, last_read_at: thread.last_read_at ?? null };
     });
 
   app.post('/api/mailboxes/:id/threads/bulk', async (req) => {
@@ -660,23 +657,16 @@ export async function registerMailRoutes(app: FastifyInstance, r: Resources) {
         await replaceLabels(trx, c, ids, labels, b.global_add, b.global_remove);
         return;
       }
-      for (const threadId of ids)
-        await trx
-          .insertInto('thread_user_state')
-          .values({
-            thread_id: threadId,
-            tenant_id: c.tenantId,
-            user_id: c.userId,
-            last_read_at: b.action === 'read' ? new Date() : null,
-          })
-          .onConflict((oc) =>
-            oc
-              .columns(['thread_id', 'user_id'])
-              .doUpdateSet({ last_read_at: b.action === 'read' ? new Date() : null }),
-          )
-          .execute();
+      await trx
+        .updateTable('threads')
+        .set({ last_read_at: b.action === 'read' ? new Date() : null })
+        .where('id', 'in', ids)
+        .where('tenant_id', '=', c.tenantId)
+        .where('mailbox_id', '=', id)
+        .execute();
     });
-    mailEvents(r, id, ids, c.userId);
+    // Read state is shared: refresh every session watching the mailbox.
+    mailEvents(r, id, ids, b.action === 'labels' ? c.userId : undefined);
     if (b.action === 'labels' && (b.global_add.length || b.global_remove.length))
       r.io.to('tenant:' + c.tenantId).emit('labels:changed', {});
     return { updated: ids.length };

@@ -88,7 +88,7 @@ export async function serializeIntegrationMessages(
       (options.userId
         ? sql<
             boolean | null
-          >`m.direction<>'inbound' or exists(select 1 from thread_user_state us where us.thread_id=m.thread_id and us.tenant_id=m.tenant_id and us.user_id=${options.userId} and us.last_read_at>=m.message_at)`
+          >`m.direction<>'inbound' or exists(select 1 from threads rt where rt.id=m.thread_id and rt.tenant_id=m.tenant_id and rt.last_read_at>=m.message_at)`
         : sql<boolean | null>`null`
       ).as('is_read'),
     ])

@@ -6,8 +6,16 @@ export const MAIL_ARCHIVE_FINGERPRINT_BYTES = 64 * 1024;
 export const MAIL_MESSAGE_MAX_BYTES = 50 * 1024 ** 2;
 export const archiveFolderOrderSchema = z.enum(['original', 'alphabetical']);
 export type ArchiveFolderOrder = z.infer<typeof archiveFolderOrderSchema>;
+export const archiveTargetFolderSchema = z
+  .string()
+  .trim()
+  .max(100)
+  .refine((value) => !/[\\/]/.test(value), 'O nome da pasta não pode conter barras.')
+  .transform((value) => value || null)
+  .nullish();
 export const archivePreflightSchema = z.object({
   folder_order: archiveFolderOrderSchema.default('original'),
+  target_folder: archiveTargetFolderSchema,
   filename: z.string().trim().min(1).max(255),
   size_bytes: z.number().int().positive().max(MAIL_ARCHIVE_MAX_BYTES),
   upload_fingerprint: z
@@ -29,6 +37,7 @@ export function archiveQuotaCheck(bytes: bigint, used: bigint, limit: bigint | n
 }
 export type MailArchiveTask = {
   folder_order: ArchiveFolderOrder;
+  target_folder: string | null;
   mark_read: boolean;
   id: string;
   filename: string;

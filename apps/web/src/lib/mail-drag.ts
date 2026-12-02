@@ -32,6 +32,33 @@ export function selectionAfterMove(
     if (moved.threadIds.includes(item.id)) removed.add(item.message_id ?? item.id);
   return ids.filter((id) => !removed.has(id));
 }
+/**
+ * Next conversation to open after the open one was moved/deleted: the item below,
+ * otherwise the one above; null clears the reader. undefined: the open item stays.
+ */
+export function neighborAfterMove<T extends { id: string; message_id?: string | null }>(
+  items: T[],
+  moved: MessageDrag,
+  openThread: string | undefined,
+  openMessage: string | undefined,
+): T | null | undefined {
+  if (!openThread) return undefined;
+  const gone = (item: T) =>
+    moved.threadIds.includes(item.id) ||
+    (!!item.message_id && moved.messageIds.includes(item.message_id));
+  const index = items.findIndex(
+    (item) => item.id === openThread && (!item.message_id || item.message_id === openMessage),
+  );
+  if (index < 0 || !gone(items[index]!)) return undefined;
+  return (
+    items.slice(index + 1).find((item) => !gone(item)) ??
+    items
+      .slice(0, index)
+      .reverse()
+      .find((item) => !gone(item)) ??
+    null
+  );
+}
 let active: MailDrag | null = null;
 export const activeMailDrag = () => active;
 export const clearMailDrag = () => {

@@ -2,7 +2,7 @@ import { Link, useLocation } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
 import { Inbox, UserCheck, Hourglass, Clock, CheckCircle2, AlarmClock } from 'lucide-react';
 import { api } from '@/lib/api';
-import { useTenantId } from '@/lib/auth';
+import { useOverdueQueueLabel, useTenantId } from '@/lib/auth';
 import { cn } from '@/lib/utils';
 const queues = [
   ['to_reply', 'A responder', Inbox],
@@ -10,7 +10,7 @@ const queues = [
   ['awaiting_reply', 'Aguardando resposta', Hourglass],
   ['scheduled', 'Agendado', Clock],
   ['done', 'Concluído', CheckCircle2],
-  ['overdue', 'Fora do SLA', AlarmClock],
+  ['overdue', 'overdue', AlarmClock],
 ] as const;
 export function QueueNavigation({
   mailboxId,
@@ -24,6 +24,7 @@ export function QueueNavigation({
       queryFn: () => api<Record<string, number>>('/mailboxes/' + mailboxId + '/queue-counts'),
       refetchInterval: 60000,
     }),
+    overdueLabel = useOverdueQueueLabel(),
     location = useLocation(),
     search = location.search as { view?: string; queue?: string };
   const activeMailbox = location.pathname === '/mail/' + mailboxId;
@@ -45,8 +46,11 @@ export function QueueNavigation({
           )}
         >
           <Icon className="size-4 shrink-0" aria-hidden />
-          <span className="min-w-0 flex-1 truncate" title={label}>
-            {label}
+          <span
+            className="min-w-0 flex-1 truncate"
+            title={queue === 'overdue' ? overdueLabel : label}
+          >
+            {queue === 'overdue' ? overdueLabel : label}
           </span>
           <span
             className="shrink-0 font-mono text-xs tabular-nums"

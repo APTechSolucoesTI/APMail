@@ -637,7 +637,7 @@ export function Composer({
           className={cn(
             'flex flex-col gap-0 overflow-hidden bg-card p-0 sm:p-0',
             desktop && !maximized
-              ? 'fixed h-[760px] max-h-[calc(100dvh-2rem)] w-[960px] max-w-[calc(100vw-2rem)] translate-x-0 translate-y-0 sm:max-w-[960px]'
+              ? 'fixed h-[760px] max-h-[calc(100dvh-2rem)] w-[960px] max-w-[calc(100vw-2rem)] translate-x-0 translate-y-0 transition-none sm:max-w-[960px]'
               : 'fixed left-0 top-0 h-dvh max-h-dvh w-screen max-w-none translate-x-0 translate-y-0 rounded-none sm:max-w-none',
             position.dragging && 'ring-2 ring-primary/50 shadow-xl',
           )}

@@ -529,21 +529,11 @@ async function copyMessage(
           }),
         );
       }
-      const state = await tx
-        .selectFrom('thread_user_state')
-        .select(['user_id', 'last_read_at'])
-        .where('thread_id', '=', source.thread_id)
-        .where('tenant_id', '=', target.tenant_id)
-        .execute();
-      for (const s of state)
-        if (
-          !existingThreadMessage &&
-          s.last_read_at &&
-          (await userCanReadFolder(tx, target.tenant_id, target.id, s.user_id, folderId))
-        )
-          await sql`insert into thread_user_state(thread_id,user_id,tenant_id,last_read_at) values(${threadId}::uuid,${s.user_id}::uuid,${target.tenant_id}::uuid,${s.last_read_at}::timestamptz) on conflict(thread_id,user_id) do nothing`.execute(
-            tx,
-          );
+      if (!existingThreadMessage)
+        await sql`update threads target set last_read_at=source.last_read_at from threads source
+          where target.id=${threadId}::uuid and target.tenant_id=${target.tenant_id}::uuid
+            and source.id=${source.thread_id}::uuid and source.tenant_id=${target.tenant_id}::uuid
+            and source.last_read_at is not null and target.last_read_at is null`.execute(tx);
       await touchThreads(tx, [threadId], 'sync', null);
       await assertStorageCapacity(tx, target.tenant_id, target.id);
     });

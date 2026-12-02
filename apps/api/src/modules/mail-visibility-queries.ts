@@ -11,8 +11,6 @@ import { mailSearchTerms } from './mail-search-date.js';
 import { operatorThreadPredicate } from '@apmail/db';
 import { getMailboxRole } from '../authz/guards.js';
 import { forbidden } from '../authz/context.js';
-const firstResponseSlaInterval = (settings: ReturnType<typeof sql>) =>
-  sql`make_interval(mins=>coalesce((${settings}->>'sla_first_response_minutes')::int, (${settings}->>'sla_first_response_hours')::int * 60, 1440))`;
 // Keep receipt mail out of queue/SLA activity while counting it as an unread inbox item.
 export const unreadInbound = sql`m.direction='inbound' and (not m.is_automated or (m.is_mdn and m.source_kind in ('imap','pop3') and m.mdn_provider_seen is false))`;
 export async function listThreads(
@@ -178,7 +176,7 @@ export async function listThreads(
     has_attachments: localizedColumn(sql`fm.has_attachments`, { true: 'Sim', false: 'Não' }),
     labels: sql`(select string_agg(l.name,' ') from thread_personal_labels tl join personal_labels l on l.id=tl.label_id where tl.thread_id=e.id and (l.scope='tenant' or l.user_id=${c.userId}) and (l.mailbox_mode='all' or exists(select 1 from label_mailboxes lm where lm.label_id=l.id and lm.mailbox_id in (${sql.join(boxIds)}))))`,
   };
-  const overdue = sql`(e.queue_status in ('to_reply','in_progress') and not e.queue_excluded and fm.last_inbound_at<now()-${firstResponseSlaInterval(sql`tenant.settings`)})`;
+  const overdue = sql`(e.queue_status in ('to_reply','in_progress') and not e.queue_excluded and coalesce(sla_is_overdue(${c.tenantId}::uuid,e.mailbox_id,e.assigned_to,fm.last_inbound_at),false))`;
   const inbound = sql`m.direction='inbound' and not m.is_automated and coalesce(f.special_use::text,'') not in ('trash','junk')`;
   const listOrder = columnOrder(
     q,
@@ -195,7 +193,7 @@ export async function listThreads(
   );
   const query = sql<{ items: Record<string, unknown>[]; total: number }>`
  with eligible as materialized (
-  select t.id,t.mailbox_id,t.assigned_to,t.queue_status,t.queue_excluded,t.is_pinned_global,us.last_read_at,coalesce(us.is_pinned,false) as is_pinned_personal,(t.is_pinned_global or coalesce(us.is_pinned,false)) as is_pinned from threads t
+  select t.id,t.mailbox_id,t.assigned_to,t.queue_status,t.queue_excluded,t.is_pinned_global,t.last_read_at,coalesce(us.is_pinned,false) as is_pinned_personal,(t.is_pinned_global or coalesce(us.is_pinned,false)) as is_pinned from threads t
   left join thread_user_state us on us.thread_id=t.id and us.tenant_id=${c.tenantId} and us.user_id=${c.userId} where ${sql.join(conditions, sql` and `)}
  ), fm as (
   select m.thread_id,${entryId} as entry_id,count(*)::int as message_count,max(m.message_at) as last_message_at,max(m.message_at) filter(where ${inbound}) as last_inbound_at,max(m.message_at) filter(where ${unreadInbound} and (m.is_mdn or coalesce(f.special_use::text,'') not in ('trash','junk'))) as last_unread_candidate_at,bool_or(m.has_attachments) as has_attachments
@@ -218,7 +216,7 @@ export async function listThreads(
    (select count(*)::int from reminders task where task.tenant_id=${c.tenantId} and task.thread_id=p.id and task.status in ('pending','notified')) as pending_task_count,
    (select count(*)::int from reminders task where task.tenant_id=${c.tenantId} and task.thread_id=p.id and task.status='completed') as completed_task_count,
    box.name as mailbox_name,box.email_address as mailbox_email,box.queues_enabled,
-   coalesce(box.queues_enabled and p.last_inbound_at is not null and service.assignee_id is not null and service.started_at<now()-${firstResponseSlaInterval(sql`settings.settings`)},false) as is_assignee_overdue,
+   coalesce(box.queues_enabled and p.last_inbound_at is not null and service.assignee_id is not null and coalesce(sla_is_overdue(${c.tenantId}::uuid,p.mailbox_id,service.assignee_id,service.started_at),false),false) as is_assignee_overdue,
    latest.snippet,jsonb_build_object('name',latest.from_name,'address',latest.from_address) as latest_from,latest.to_addresses as latest_to,latest.direction,
    case when latest.request_read_receipt then case when exists(select 1 from mdn_receipts receipt where receipt.original_message_id=latest.id and receipt.disposition='displayed') then 'confirmed' else 'waiting' end else null end as read_receipt_status,
    coalesce((select array_agg(distinct address) from (
@@ -286,9 +284,9 @@ export async function queueCounts(
  count(*) filter(where box.queues_enabled and not t.queue_excluded and t.queue_status='awaiting_reply')::int as awaiting_reply,
  count(*) filter(where box.queues_enabled and not t.queue_excluded and t.queue_status='scheduled')::int as scheduled,
  count(*) filter(where box.queues_enabled and not t.queue_excluded and t.auto_archived_at is null and t.queue_status='done' and t.queue_status_changed_at>=now()-interval '7 days')::int as done_7d,
- count(*) filter(where box.queues_enabled and not t.queue_excluded and t.queue_status in ('to_reply','in_progress') and v.last_inbound_at<now()-${firstResponseSlaInterval(sql`tenant.settings`)})::int as overdue,
- count(*) filter(where v.inbox_at>coalesce(us.last_read_at,'-infinity'::timestamptz))::int as unread_inbox
- from threads t join visible v on v.thread_id=t.id join mailboxes box on box.id=t.mailbox_id and box.tenant_id=t.tenant_id join tenants tenant on tenant.id=t.tenant_id left join thread_user_state us on us.thread_id=t.id and us.tenant_id=${c.tenantId} and us.user_id=${c.userId}
+ count(*) filter(where box.queues_enabled and not t.queue_excluded and t.queue_status in ('to_reply','in_progress') and coalesce(sla_is_overdue(t.tenant_id,t.mailbox_id,t.assigned_to,v.last_inbound_at),false))::int as overdue,
+ count(*) filter(where v.inbox_at>coalesce(t.last_read_at,'-infinity'::timestamptz))::int as unread_inbox
+ from threads t join visible v on v.thread_id=t.id join mailboxes box on box.id=t.mailbox_id and box.tenant_id=t.tenant_id join tenants tenant on tenant.id=t.tenant_id
  where t.tenant_id=${c.tenantId} and t.mailbox_id in (${sql.join(boxIds)}) and t.deleted_at is null and ${operatorThreadPredicate(c.tenantId, c.userId, sql`t.id`, sql`t.mailbox_id`)} `.execute(
     r.db,
   );

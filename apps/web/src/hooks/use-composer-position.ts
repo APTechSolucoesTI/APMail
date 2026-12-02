@@ -40,6 +40,8 @@ export function useComposerPosition(
     y: number;
     start: Position;
     current: Position;
+    element: HTMLElement | null;
+    frame: number;
   } | null>(null);
   const maxLeft = Math.max(16, size.width - Math.min(960, size.width - 32) - 16);
   const maxTop = Math.max(16, size.height - Math.min(760, size.height - 32) - 16);
@@ -109,6 +111,9 @@ export function useComposerPosition(
         y: event.clientY,
         start: position,
         current: position,
+        // Moving the window must not re-render its whole content (rich editor, lists).
+        element: event.currentTarget.closest<HTMLElement>('[data-slot="dialog-content"]'),
+        frame: 0,
       };
       setDragging(true);
       setAnnouncement(
@@ -118,23 +123,41 @@ export function useComposerPosition(
     onPointerMove: (event: PointerEvent<HTMLElement>) => {
       const current = drag.current;
       if (!enabled || !current || current.pointer !== event.pointerId) return;
-      current.current = update(
-        {
-          left: current.start.left + event.clientX - current.x,
-          top: current.start.top + event.clientY - current.y,
-        },
-        false,
-      );
+      const next = clamp({
+        left: current.start.left + event.clientX - current.x,
+        top: current.start.top + event.clientY - current.y,
+      });
+      current.current = next;
+      if (!current.element) {
+        update(next, false);
+        return;
+      }
+      if (current.frame) return;
+      current.frame = requestAnimationFrame(() => {
+        current.frame = 0;
+        if (!current.element) return;
+        current.element.style.left = current.current.left + 'px';
+        current.element.style.top = current.current.top + 'px';
+      });
     },
     onPointerUp: (event: PointerEvent<HTMLElement>) => {
       const current = drag.current;
       if (!current || current.pointer !== event.pointerId) return;
+      if (current.frame) cancelAnimationFrame(current.frame);
       update(current.current, true);
       drag.current = null;
       setDragging(false);
     },
     onPointerCancel: () => {
-      if (drag.current) update(drag.current.start, false);
+      const current = drag.current;
+      if (current) {
+        if (current.frame) cancelAnimationFrame(current.frame);
+        if (current.element) {
+          current.element.style.left = current.start.left + 'px';
+          current.element.style.top = current.start.top + 'px';
+        }
+        update(current.start, false);
+      }
       drag.current = null;
       setDragging(false);
       setAnnouncement('Movimento cancelado.');

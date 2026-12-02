@@ -57,7 +57,16 @@ const isLegacy = (folder: Folder) =>
   (folder.imap_path === legacyRoot || folder.imap_path.startsWith(legacyRoot + '/'));
 
 /** Caller serializes with the mailbox worker lock. Imported content remains local. */
-export async function createArchiveFolderResolver(db: Kysely<DB>, mailbox: Mailbox) {
+export async function createArchiveFolderResolver(
+  db: Kysely<DB>,
+  mailbox: Mailbox,
+  options: { targetFolder?: string | null } = {},
+) {
+  const targetFolder =
+    options.targetFolder
+      ?.replace(/[\0\\/]/g, '')
+      .trim()
+      .slice(0, 100) || null;
   const folders = await db
     .selectFrom('folders')
     .selectAll()
@@ -164,7 +173,13 @@ export async function createArchiveFolderResolver(db: Kysely<DB>, mailbox: Mailb
     }
     if (format && ['eml', 'emlx', 'mbox'].includes(format)) parts.length = 0;
     while (parts.length && wrappers.has(normalize(parts[0]!))) parts.shift();
-    const key = parts.length ? normalize(parts[0]!) : 'inbox';
+    if (targetFolder) {
+      // Consult-only history: keep the archive's own hierarchy (Inbox, Sent…) as plain
+      // local folders under the target, never merged into the mailbox's official folders.
+      parts.unshift(targetFolder);
+      if (parts.length === 1) parts.push(labels.inbox);
+    }
+    const key = targetFolder ? '' : parts.length ? normalize(parts[0]!) : 'inbox';
     const use = Object.hasOwn(standard, key) ? standard[key] : undefined;
     if (use) {
       parent = await special(use);

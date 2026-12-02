@@ -19,6 +19,7 @@ const scope = { tenantId: 'tenant', userId: 'user', mailboxId: 'box' };
 const file = new File(['content'], 'backup.pst');
 const task = {
   folder_order: 'original',
+  target_folder: null,
   id: 'task',
   filename: file.name,
   size_bytes: String(file.size),

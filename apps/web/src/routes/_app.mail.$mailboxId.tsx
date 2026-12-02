@@ -1,10 +1,15 @@
-import { Pagination } from '@/components/data/pagination';
+import { MailListPager } from '@/components/mail/mail-list-pager';
 import { MailContextMenu } from '@/components/mail/mail-context-menu';
 import { ThreadListItem } from '@/components/mail/thread-list-item';
 import { FolderPasteMenu } from '@/components/mail/folder-paste-menu';
 import { EmptyTrashButton } from '@/components/mail/empty-trash-button';
 import { MailboxDrafts } from '@/components/mail/mailbox-drafts';
-import { MAIL_MOVED_EVENT, selectionAfterMove, type MessageDrag } from '@/lib/mail-drag';
+import {
+  MAIL_MOVED_EVENT,
+  neighborAfterMove,
+  selectionAfterMove,
+  type MessageDrag,
+} from '@/lib/mail-drag';
 import { useState, useRef, useEffect, useMemo } from 'react';
 import { createFileRoute, Link } from '@tanstack/react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -19,6 +24,7 @@ import {
   useTenantId,
   meQuery,
   useMailQueues,
+  useOverdueQueueLabel,
   canMailbox,
   useAccess,
   type Mailbox,
@@ -40,7 +46,7 @@ import { MailboxConnectionNotice } from '@/components/mail/mailbox-connection-no
 import { mailboxRecovering } from '@/lib/mailbox-health';
 import { LoadingState, ErrorState, EmptyState } from '@/components/data/data-state';
 import { Button } from '@/components/ui/button';
-import { MailActionButton } from '@/components/mail/mail-action-button';
+import { MailActionButton, MailActionIconsOnly } from '@/components/mail/mail-action-button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { SearchInput } from '@/components/data/search-input';
 import { ThreadLabels } from '@/components/mail/thread-labels';
@@ -60,6 +66,7 @@ function MailPage() {
   const { mailboxId } = Route.useParams(),
     rawSearch = Route.useSearch(),
     queuesEnabled = useMailQueues(mailboxId),
+    overdueLabel = useOverdueQueueLabel(),
     preferredPageSize = useQuery(meQuery).data?.preferences.mail_page_size ?? 50,
     search = useMemo(
       () =>
@@ -184,6 +191,8 @@ function MailPage() {
     () => (isDrafts ? [] : (threads.data?.items ?? [])),
     [isDrafts, threads.data?.items],
   );
+  const openThread = search.thread,
+    openMessage = search.message;
   useEffect(() => {
     const moved = (event: Event) => {
       const payload = (event as CustomEvent<MessageDrag>).detail;
@@ -193,10 +202,22 @@ function MailPage() {
           ? { ...previous, ids: selectionAfterMove(previous.ids, payload, items) }
           : previous,
       );
+      // Outlook-like: when the open conversation leaves the list, open the one below it
+      // (or above, when it was the last), keeping filters, order and scroll.
+      const next = neighborAfterMove(items, payload, openThread, openMessage);
+      if (next !== undefined)
+        void navigate({
+          search: (previous) => ({
+            ...previous,
+            thread: next?.id,
+            message: next?.message_id ?? undefined,
+          }),
+          replace: true,
+        });
     };
     window.addEventListener(MAIL_MOVED_EVENT, moved);
     return () => window.removeEventListener(MAIL_MOVED_EVENT, moved);
-  }, [mailboxId, context, items]);
+  }, [mailboxId, context, items, openThread, openMessage, navigate]);
   const selectedThreads = [
     ...new Set(
       items.filter((item) => selected.includes(item.message_id ?? item.id)).map((item) => item.id),
@@ -222,7 +243,6 @@ function MailPage() {
         },
       });
       window.dispatchEvent(new CustomEvent(MAIL_MOVED_EVENT, { detail: scope }));
-      if (search.thread === thread.id) close();
       await Promise.all(
         ['threads', 'thread', 'folders', 'queue-counts'].map((key) =>
           client.invalidateQueries({ queryKey: [key] }),
@@ -335,8 +355,8 @@ function MailPage() {
       aria-label="Lista de conversas"
       className="flex h-full min-w-0 flex-col overflow-y-auto bg-card lg:overflow-hidden"
     >
-      <div aria-label="Filtros da caixa" className="shrink-0 space-y-3 border-b p-3">
-        <div className="flex min-w-0 items-center gap-2">
+      <div aria-label="Filtros da caixa" className="shrink-0 space-y-1.5 border-b px-2 py-1.5">
+        <div className="flex min-w-0 items-center gap-1.5">
           <SearchInput
             className="min-w-0"
             value={search.q ?? ''}
@@ -358,7 +378,8 @@ function MailPage() {
           />
           <Button
             size="icon-sm"
-            variant="outline"
+            variant="ghost"
+            className="sm:size-7"
             aria-label="Atualizar conversas"
             disabled={threads.isFetching}
             onClick={() => void threads.refetch()}
@@ -368,19 +389,19 @@ function MailPage() {
             />
           </Button>
         </div>
-        <div className={'grid min-w-0 gap-3 ' + 'grid-cols-2'}>
+        <div className="grid min-w-0 grid-cols-2 gap-1.5">
           <AssigneeFilter
+            compact
             mailboxes={[box.data]}
             value={query.get('assigned') ?? 'any'}
             onChange={(assigned) => change({ assigned, page: 1 })}
           />
-          <div className="min-w-0 space-y-1">
-            <label className="block text-xs font-medium" htmlFor="mail-sort">
-              Ordenar
-            </label>
+          <label className="block min-w-0 text-xs" htmlFor="mail-sort">
+            <span className="sr-only">Ordenar</span>
             <select
               id="mail-sort"
-              className="h-11 w-full min-w-0 rounded-md border border-input bg-card px-2 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:h-8"
+              title="Ordenar"
+              className="h-11 w-full min-w-0 rounded-md border border-input bg-card px-2 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:h-7"
               value={search.sort}
               onChange={(e) => change({ sort: e.target.value as typeof search.sort, page: 1 })}
             >
@@ -388,10 +409,10 @@ function MailPage() {
               <option value="oldest">Mais antigas</option>
               {queuesEnabled && <option value="waiting_longest">Maior espera</option>}
             </select>
-          </div>
+          </label>
         </div>
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-          <label className="flex min-h-11 items-center gap-2 text-xs sm:min-h-8">
+        <div className="flex min-w-0 items-center gap-x-3">
+          <label className="flex min-h-11 items-center gap-1.5 text-xs sm:min-h-6">
             <Checkbox
               checked={
                 selected.length === Math.min(items.length, MAIL_BULK_LIMIT) && items.length > 0
@@ -412,28 +433,36 @@ function MailPage() {
                 })
               }
             />
-            {items.length > MAIL_BULK_LIMIT ? 'Selecionar as primeiras 100' : 'Selecionar página'}
+            {items.length > MAIL_BULK_LIMIT ? 'Primeiras 100' : 'Todas'}
           </label>
-          <label className="flex min-h-11 items-center gap-2 text-xs sm:min-h-8">
+          <label className="flex min-h-11 items-center gap-1.5 text-xs sm:min-h-6">
             <Checkbox
               checked={!!search.unread}
               onCheckedChange={(v) => change({ unread: v === true, page: 1 })}
             />
             Não lidas
           </label>
-        </div>
-        {activeFilters > 0 && (
-          <div className="flex justify-end">
-            <Button size="sm" variant="ghost" onClick={clearFilters}>
-              Limpar filtros ({activeFilters})
+          {activeFilters > 0 && (
+            <Button size="xs" variant="ghost" onClick={clearFilters}>
+              Limpar ({activeFilters})
             </Button>
+          )}
+          <div className="ml-auto">
+            <MailListPager
+              page={search.page}
+              pageSize={search.pageSize}
+              total={threads.data?.total ?? 0}
+              onPageChange={(page) => change({ page })}
+            />
           </div>
-        )}
+        </div>
       </div>
       {!!selected.length && (
-        <div className="shrink-0 space-y-2 border-b bg-muted p-3">
-          <p className="text-xs font-semibold">{selected.length} selecionada(s) nesta página</p>
-          <div className="flex flex-wrap items-center gap-2">
+        <div className="flex shrink-0 flex-wrap items-center gap-0.5 border-b bg-muted px-2 py-0.5">
+          <MailActionIconsOnly>
+            <p className="mr-1 text-xs font-semibold tabular-nums">
+              {selected.length} {selected.length === 1 ? 'selecionada' : 'selecionadas'}
+            </p>
             <ThreadLabels
               mailboxId={mailboxId}
               threadIds={selectedThreads}
@@ -477,24 +506,20 @@ function MailPage() {
             >
               <Mail />
             </MailActionButton>
-          </div>
-          {can(box.data.role, 'organize') && (
-            <MessageActions
-              mailboxId={mailboxId}
-              folders={folders.data ?? []}
-              inTrash={search.view === 'folder' && folder?.special_use === 'trash'}
-              {...(individualMessages ? { messageIds: selected } : { threadIds: selectedThreads })}
-              onDone={() => setSelection({ context, ids: [] })}
-            />
-          )}
+            {can(box.data.role, 'organize') && (
+              <MessageActions
+                mailboxId={mailboxId}
+                folders={folders.data ?? []}
+                inTrash={search.view === 'folder' && folder?.special_use === 'trash'}
+                {...(individualMessages
+                  ? { messageIds: selected }
+                  : { threadIds: selectedThreads })}
+                onDone={() => setSelection({ context, ids: [] })}
+              />
+            )}
+          </MailActionIconsOnly>
         </div>
       )}
-      <Pagination
-        page={search.page}
-        pageSize={search.pageSize}
-        total={threads.data?.total ?? 0}
-        onPageChange={(page) => change({ page })}
-      />
       <div
         className="min-h-48 shrink-0 lg:min-h-0 lg:flex-1 lg:shrink lg:overflow-y-auto"
         aria-busy={threads.isFetching}
@@ -599,12 +624,6 @@ function MailPage() {
         )}
         <MailPageContinuation {...threads} />
       </div>
-      <Pagination
-        page={search.page}
-        pageSize={search.pageSize}
-        total={threads.data?.total ?? 0}
-        onPageChange={(page) => change({ page })}
-      />
     </section>
   );
   const reading =
@@ -640,33 +659,37 @@ function MailPage() {
     <FolderPasteMenu
       mailbox={box.data}
       folder={search.view === 'folder' && !isDrafts ? folder : undefined}
-      className="flex min-h-0 flex-1 flex-col gap-4"
+      className="flex min-h-0 flex-1 flex-col gap-2"
     >
-      <header className="flex shrink-0 flex-wrap items-start justify-between gap-3">
+      <header className="flex shrink-0 flex-wrap items-center justify-between gap-2">
         <div className="min-w-0">
           {search.fromSummary && (
-            <Link to="/mail-summary" className="mb-2 block text-sm text-primary hover:underline">
+            <Link to="/mail-summary" className="mb-1 block text-xs text-primary hover:underline">
               ← Voltar ao Resumo
             </Link>
           )}
-          <h1 className="text-xl font-bold">{box.data.name}</h1>
-          <p className="mt-1 break-words text-xs text-muted-foreground">
-            {isDrafts
-              ? 'Rascunhos'
-              : search.view === 'search'
-                ? 'Resultados da busca'
-                : search.view === 'label'
-                  ? 'Etiqueta: ' +
-                    (labels.data?.find((l) => l.id === search.labelId)?.name ?? 'Carregando…')
-                  : search.view === 'queue'
-                    ? search.queue === 'overdue'
-                      ? 'Fora do SLA'
-                      : QUEUE_LABELS[search.queue ?? 'to_reply']
-                    : folder
-                      ? folderLabel(folder)
-                      : 'Caixa de entrada'}{' '}
-            · <span className="font-mono">{box.data.email_address}</span>
-          </p>
+          <h1
+            className="text-base font-bold leading-tight"
+            title={
+              (isDrafts
+                ? 'Rascunhos'
+                : search.view === 'search'
+                  ? 'Resultados da busca'
+                  : search.view === 'label'
+                    ? 'Etiqueta: ' + (labels.data?.find((l) => l.id === search.labelId)?.name ?? '')
+                    : search.view === 'queue'
+                      ? search.queue === 'overdue'
+                        ? overdueLabel
+                        : QUEUE_LABELS[search.queue ?? 'to_reply']
+                      : folder
+                        ? folderLabel(folder)
+                        : 'Caixa de entrada') +
+              ' · ' +
+              box.data.email_address
+            }
+          >
+            {box.data.name}
+          </h1>
         </div>
         <div className="flex items-center gap-2">
           <MailboxStatusBadge status={box.data.status} recovering={mailboxRecovering(box.data)} />
@@ -678,7 +701,11 @@ function MailPage() {
               <EmptyTrashButton mailboxId={mailboxId} folderId={folder.id} />
             )}
           {canMailbox(box.data, 'send') && (
-            <Button disabled={box.data.status !== 'active'} onClick={() => openComposer('new')}>
+            <Button
+              size="sm"
+              disabled={box.data.status !== 'active'}
+              onClick={() => openComposer('new')}
+            >
               Novo e-mail
             </Button>
           )}

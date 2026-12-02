@@ -490,7 +490,7 @@ export function AppShell() {
           >
             <NavigationLayout userId={me.data.user.id} visible={sidebarVisible} sidebar={sidebar}>
               <div className="flex h-full min-h-0 min-w-0 flex-col">
-                <header className="z-20 flex min-h-16 sm:min-h-14 shrink-0 flex-wrap items-center justify-between gap-2 border-b bg-card px-4">
+                <header className="z-20 flex min-h-14 sm:min-h-12 shrink-0 flex-wrap items-center justify-between gap-2 border-b bg-card px-4">
                   <div className="flex min-w-0 items-center gap-2">
                     <Button
                       className="hidden lg:inline-flex"
@@ -590,8 +590,10 @@ export function AppShell() {
                 </header>
                 <main
                   className={
-                    'relative mx-auto flex min-h-0 w-full max-w-screen-2xl flex-1 flex-col p-4 sm:p-6 ' +
-                    (mailView ? 'overflow-hidden' : 'overflow-y-auto')
+                    'relative mx-auto flex min-h-0 w-full flex-1 flex-col ' +
+                    (mailView
+                      ? 'overflow-hidden p-2 sm:p-3'
+                      : 'max-w-screen-2xl overflow-y-auto p-4 sm:p-6')
                   }
                 >
                   <BackgroundArchiveTransfers

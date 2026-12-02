@@ -124,24 +124,23 @@ export function ThreadListItem({
     : 'Fixar conversa para mim';
   const flagLabel = thread.is_flagged ? 'Remover sinalização' : 'Sinalizar';
   const actionClass =
-    'size-11 bg-transparent text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:text-foreground lg:size-8';
+    'size-11 bg-transparent text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:text-foreground lg:size-6 lg:[&_svg]:size-3.5';
   return (
     <article
       {...dragging.handlers}
       data-flagged={thread.is_flagged || undefined}
       className={cn(
-        'relative flex items-start gap-2 border-b p-3 hover:bg-primary/10',
+        'relative flex cursor-default items-start gap-2 border-b px-2.5 py-1.5 hover:bg-primary/10',
         thread.is_unread && 'bg-primary/5',
         selected && 'bg-primary/15 hover:bg-primary/20',
         active && 'bg-primary/20 hover:bg-primary/25',
-        drag &&
-          'cursor-grab active:cursor-grabbing transition-[opacity,background-color,box-shadow] motion-reduce:transition-none',
+        drag && 'transition-[opacity,background-color,box-shadow] motion-reduce:transition-none',
         dragging.dragging && 'opacity-50 bg-accent ring-2 ring-inset ring-primary',
         isCut && 'opacity-50',
       )}
     >
       <Checkbox
-        className="mt-2"
+        className="mt-1"
         checked={selected}
         aria-label={'Selecionar ' + (thread.subject || 'conversa sem assunto')}
         onCheckedChange={(v) => onSelect(v === true)}
@@ -153,7 +152,7 @@ export function ThreadListItem({
         aria-current={active ? 'true' : undefined}
         aria-label={(thread.is_unread ? 'Não lida: ' : '') + (thread.subject || '(Sem assunto)')}
         className={cn(
-          'min-w-0 flex-1 rounded-sm text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+          'min-w-0 flex-1 cursor-default rounded-sm text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
           thread.is_flagged && 'text-danger-fg [&_.text-muted-foreground]:text-danger-fg',
         )}
       >
@@ -197,7 +196,7 @@ export function ThreadListItem({
               .replace(',', '')}
           </time>
         </div>
-        <div className="mt-1 flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
+        <div className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
           <span className="min-w-0 truncate" title={identity.address}>
             {identity.address}
           </span>
@@ -211,30 +210,30 @@ export function ThreadListItem({
           )}
         </div>
         {thread.read_receipt_status && (
-          <p className="mt-1 text-xs text-muted-foreground">
+          <p className="text-xs text-muted-foreground">
             {thread.read_receipt_status === 'confirmed'
               ? 'Leitura confirmada'
               : 'Aguardando confirmação'}
           </p>
         )}
         <p
-          className={cn('mt-1 truncate text-sm', thread.is_unread && 'font-semibold')}
+          className={cn('truncate text-sm', thread.is_unread && 'font-semibold')}
           title={thread.subject}
         >
           {thread.subject || '(Sem assunto)'}
         </p>
         {thread.message_count > 1 && (
           <span
-            className="mt-1 inline-flex rounded border bg-muted px-1.5 py-0.5 text-xs text-muted-foreground"
+            className="inline-flex rounded border bg-muted px-1 text-[11px] leading-4 text-muted-foreground"
             title={thread.message_count + ' mensagens na conversa'}
           >
             {thread.message_count} mensagens
           </span>
         )}
-        <p className="mt-0.5 truncate text-xs text-muted-foreground" title={thread.snippet}>
+        <p className="truncate text-xs text-muted-foreground" title={thread.snippet}>
           <SearchHighlight text={thread.snippet} query={query} />
         </p>
-        <div className="mt-2 flex flex-wrap items-center gap-2">
+        <div className="mt-1 flex flex-wrap items-center gap-1.5 empty:hidden">
           {showMailbox && thread.mailbox_name && thread.mailbox_email && (
             <span
               className="inline-flex max-w-full items-center gap-1 truncate rounded border bg-muted px-1.5 py-0.5 text-xs text-muted-foreground"
@@ -308,7 +307,7 @@ export function ThreadListItem({
       </button>
       {hasActions && (
         <div
-          className="-my-2 -mr-2 flex shrink-0 flex-col"
+          className="-my-1 -mr-1.5 flex shrink-0 flex-col"
           role="group"
           aria-label={'Ações rápidas de ' + (thread.subject || 'conversa sem assunto')}
         >

@@ -84,8 +84,8 @@ export function ThreadView({
     showOverdue = queuesEnabled && data.thread.is_overdue,
     showAssigneeOverdue = queuesEnabled && data.thread.is_assignee_overdue;
   return (
-    <section aria-label="Conversa" className="h-full min-w-0 space-y-4 overflow-y-auto p-3 sm:p-4">
-      <div className="space-y-3 border-b pb-4">
+    <section aria-label="Conversa" className="h-full min-w-0 space-y-3 overflow-y-auto p-2 sm:p-3">
+      <div className="space-y-2 border-b pb-2">
         <div className="flex items-start gap-2">
           {showBackButton && (
             <Button
@@ -99,7 +99,7 @@ export function ThreadView({
               <ArrowLeft />
             </Button>
           )}
-          <h2 className="min-w-0 flex-1 select-text break-words text-xl font-semibold">
+          <h2 className="min-w-0 flex-1 select-text break-words text-lg font-semibold leading-snug">
             {data.thread.subject || '(Sem assunto)'}
           </h2>
         </div>

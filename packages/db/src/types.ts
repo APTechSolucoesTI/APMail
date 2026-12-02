@@ -723,6 +723,7 @@ export interface MailArchiveImports {
   skipped: Generated<number>;
   state: Generated<string>;
   storage_path: string | null;
+  target_folder: string | null;
   tenant_id: string;
   updated_at: Generated<Timestamp>;
   upload_fingerprint: string | null;
@@ -1407,6 +1408,7 @@ export interface Threads {
   is_pinned_global: Generated<boolean>;
   last_inbound_at: Timestamp | null;
   last_message_at: Timestamp | null;
+  last_read_at: Timestamp | null;
   last_outbound_at: Timestamp | null;
   mailbox_id: string;
   manual_done_at: Timestamp | null;

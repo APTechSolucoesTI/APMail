@@ -64,6 +64,9 @@ export async function me(ctx: RequestContext, r: Resources) {
       sql<boolean>`coalesce((tenants.settings->>'mail_queues_enabled')::boolean,true)`.as(
         'mail_queues_enabled',
       ),
+      sql<string | null>`nullif(btrim(tenants.settings->>'overdue_queue_label'),'')`.as(
+        'overdue_queue_label',
+      ),
       'tenant_members.role',
       'tenant_members.global_mail_assignee_filter',
       'tenant_members.capabilities',

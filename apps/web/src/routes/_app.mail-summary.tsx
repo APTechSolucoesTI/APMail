@@ -6,7 +6,13 @@ import { QUEUE_LABELS } from '@apmail/shared';
 import { MAIL_BULK_LIMIT, useMailPages } from '@/hooks/use-mail-pages';
 import { toast } from 'sonner';
 import { MailPageContinuation } from '@/components/mail/mail-page-continuation';
-import { meQuery, useMailQueues, useTenantId, type Mailbox } from '@/lib/auth';
+import {
+  meQuery,
+  useMailQueues,
+  useOverdueQueueLabel,
+  useTenantId,
+  type Mailbox,
+} from '@/lib/auth';
 import { api } from '@/lib/api';
 import { mailSearchSchema } from '@/lib/search-params/mail';
 import type { Thread } from '@/lib/mail';
@@ -29,7 +35,8 @@ export const Route = createFileRoute('/_app/mail-summary')({
 export function SummaryPage() {
   const search = Route.useSearch(),
     navigate = Route.useNavigate(),
-    tenant = useTenantId();
+    tenant = useTenantId(),
+    overdueLabel = useOverdueQueueLabel();
   const me = useQuery(meQuery),
     queues = useMailQueues(search.mailboxId);
   const mailboxes = useQuery({
@@ -125,7 +132,7 @@ export function SummaryPage() {
           <p className="mt-1 text-sm text-muted-foreground">
             {view === 'queue'
               ? search.queue === 'overdue'
-                ? 'Fora do SLA'
+                ? overdueLabel
                 : QUEUE_LABELS[search.queue ?? 'to_reply']
               : 'Caixas de entrada'}{' '}
             · Todas as caixas às quais você tem acesso

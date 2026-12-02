@@ -164,7 +164,7 @@ function ScheduleForm({
       <p className="text-sm text-muted-foreground">
         Fuso da empresa: <strong className="font-medium text-foreground">{initial.timezone}</strong>
         . Com a restrição ativa, o acesso é bloqueado ao fim do expediente, mesmo com a sessão
-        aberta.
+        aberta. O SLA dos atendimentos desta pessoa só conta dentro deste expediente.
       </p>
       <fieldset
         disabled={!value.enabled || saving}

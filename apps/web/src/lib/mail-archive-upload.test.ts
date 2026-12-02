@@ -19,6 +19,7 @@ const task = (
   state: MailArchiveTask['state'] = 'uploading',
 ): MailArchiveTask => ({
   folder_order: 'original',
+  target_folder: null,
   mark_read: true,
   id: 'task',
   filename: 'backup.pst',

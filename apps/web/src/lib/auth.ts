@@ -36,6 +36,7 @@ export type Me = {
     slug: string;
     mail_queues_enabled?: boolean;
     global_mail_assignee_filter?: 'me' | 'any' | null;
+    overdue_queue_label?: string | null;
     role: TenantRole;
     capabilities: string[];
     access_profile_id?: string | null;
@@ -98,6 +99,14 @@ export const useMailQueues = (mailboxId?: string) => {
     : !!boxes?.some((box) => box.queues_enabled !== false);
 };
 export const useUserId = () => useQuery(meQuery).data?.user.id;
+/** Overdue queue name; a company may rename it (e.g. "Responder Urgente"). */
+export const useOverdueQueueLabel = () => {
+  const tenant = useTenantId();
+  return (
+    useQuery(meQuery).data?.tenants.find((t) => t.id === tenant)?.overdue_queue_label ||
+    'Fora do SLA'
+  );
+};
 export const useAccess = (permission: AccessPermission) => {
   const me = useQuery(meQuery).data;
   return hasAccess(

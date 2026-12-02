@@ -62,6 +62,23 @@ it('maps direct standard folders, strips only known wrappers, preserves custom h
   expect((await resolve(prefix + 'Projeto/Sent Items')).special_use).toBeNull();
   expect((await resolve('qa.eml', undefined, 'eml')).id).toBe(inbox.id);
 });
+it('keeps a consult-only archive under its target folder without touching official folders', async () => {
+  const mailbox = await box(),
+    resolve = await createArchiveFolderResolver(db, mailbox, { targetFolder: 'Backup ZOHO' });
+  const inbox = await resolve(prefix + 'Caixa de Entrada');
+  expect(inbox.special_use).toBeNull();
+  expect(inbox.name).toBe('Caixa de Entrada');
+  const root = await db
+    .selectFrom('folders')
+    .selectAll()
+    .where('id', '=', inbox.parent_id!)
+    .executeTakeFirstOrThrow();
+  expect(root).toMatchObject({ name: 'Backup ZOHO', parent_id: null, special_use: null });
+  const sent = await resolve(prefix + 'Itens Enviados/Clientes');
+  expect(sent.special_use).toBeNull();
+  expect((await resolve('x.eml', undefined, 'eml')).id).toBe(inbox.id);
+  expect((await resolve(prefix + 'Caixa de Entrada')).id).toBe(inbox.id);
+});
 it('keeps standalone imports isolated and uses an IMAP official folder without changing its provider identity', async () => {
   const standalone = await box('local'),
     resolve = await createArchiveFolderResolver(db, standalone);

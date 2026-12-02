@@ -83,11 +83,11 @@ export function MessageCard({
   return (
     <article className="@container/message rounded-lg border bg-card text-card-foreground">
       <div className="rounded-t-lg bg-muted/60">
-        <header className="grid grid-cols-1 items-start gap-2 p-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:gap-3">
-          <div className="flex min-w-0 items-start gap-3">
+        <header className="grid grid-cols-1 items-start gap-2 px-3 py-2 sm:grid-cols-[minmax(0,1fr)_auto]">
+          <div className="flex min-w-0 items-start gap-2.5">
             <UserAvatar name={sender.name} size={32} />
             <div className="min-w-0 flex-1">
-              <h3 className="mb-1 break-words text-sm font-semibold">
+              <h3 className="break-words text-sm font-semibold">
                 {message.subject || '(Sem assunto)'}
               </h3>
               <div className="flex flex-wrap items-center gap-1 text-sm font-semibold">
@@ -104,7 +104,7 @@ export function MessageCard({
                 )}
                 {message.is_flagged && <Flag className="inline size-3" aria-label="Sinalizada" />}
               </div>
-              <dl className="mt-1 grid grid-cols-[auto_minmax(0,1fr)] gap-x-2 gap-y-1 text-xs">
+              <dl className="mt-0.5 grid grid-cols-[auto_minmax(0,1fr)] gap-x-2 gap-y-0.5 text-xs">
                 <dt className="text-muted-foreground">De</dt>
                 <dd className="min-w-0 break-all">{message.from_address}</dd>
                 {message.transport_origin_address && (
@@ -265,7 +265,7 @@ export function MessageCard({
         )}
       </div>
       {open && (
-        <div id={bodyId} className="space-y-3 border-t p-3 sm:p-4">
+        <div id={bodyId} className="space-y-2 border-t p-2 sm:p-3">
           <ReadReceipt message={message} canSend={!!onCompose} timeZone={timeZone} />
           {message.calendar_invite && (
             <CalendarInvitation messageId={message.id} timeZone={timeZone} canSend={!!onCompose} />

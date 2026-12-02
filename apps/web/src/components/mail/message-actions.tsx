@@ -5,6 +5,7 @@ import { toast } from 'sonner';
 import { api } from '@/lib/api';
 import { useAccess } from '@/lib/auth';
 import { type Folder } from '@/lib/mail';
+import { MAIL_MOVED_EVENT } from '@/lib/mail-drag';
 import { FolderDestinationPicker, type FolderDestination } from './folder-destination-picker';
 import { Button } from '@/components/ui/button';
 import { MailActionButton } from './mail-action-button';
@@ -89,7 +90,21 @@ export function MessageActions({
         method: 'POST',
         body: { message_ids: messageIds, thread_ids: threadIds, ...b },
       }),
-    onSuccess: async () => {
+    onSuccess: async (_, action) => {
+      if (
+        ['move', 'delete', 'spam'].includes(action.type) &&
+        (messageIds?.length || threadIds?.length)
+      )
+        window.dispatchEvent(
+          new CustomEvent(MAIL_MOVED_EVENT, {
+            detail: {
+              kind: 'messages',
+              mailboxId,
+              threadIds: threadIds ?? [],
+              messageIds: messageIds ?? [],
+            },
+          }),
+        );
       await client.invalidateQueries({ queryKey: ['threads'] });
       await client.invalidateQueries({ queryKey: ['thread'] });
       await client.invalidateQueries({ queryKey: ['folders'] });
@@ -105,7 +120,7 @@ export function MessageActions({
   });
   if (!mayMove && !mayDelete && !mayRestore && !(mayFlag && flagged !== undefined)) return null;
   return (
-    <div className="flex min-w-0 flex-wrap items-center gap-2">
+    <div className="flex min-w-0 flex-wrap items-center gap-0.5">
       {hideTrigger ? null : compact ? (
         <DropdownMenu>
           <DropdownMenuTrigger asChild>

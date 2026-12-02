@@ -7,11 +7,13 @@ export function AssigneeFilter({
   value,
   onChange,
   id = 'mail-assigned',
+  compact = false,
 }: {
   mailboxes: Mailbox[];
   value?: string;
   onChange: (value: string) => void;
   id?: string;
+  compact?: boolean;
 }) {
   const tenant = useTenantId();
   const manageable = mailboxes.filter((box) => can(box.role, 'assign_others'));
@@ -28,11 +30,18 @@ export function AssigneeFilter({
     ).values(),
   ].sort((a, b) => a.full_name.localeCompare(b.full_name, 'pt-BR'));
   return (
-    <label className="block min-w-0 space-y-1 text-xs font-medium" htmlFor={id}>
-      Responsável
+    <label
+      className={compact ? 'block min-w-0 text-xs' : 'block min-w-0 space-y-1 text-xs font-medium'}
+      htmlFor={id}
+    >
+      <span className={compact ? 'sr-only' : undefined}>Responsável</span>
       <select
         id={id}
-        className="block h-11 w-full min-w-0 rounded-md border border-input bg-card px-2 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:h-8"
+        title={compact ? 'Responsável' : undefined}
+        className={
+          'block w-full min-w-0 rounded-md border border-input bg-card px-2 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ' +
+          (compact ? 'h-11 sm:h-7' : 'h-11 sm:h-8')
+        }
         value={value ?? 'any'}
         onChange={(e) => onChange(e.target.value)}
       >

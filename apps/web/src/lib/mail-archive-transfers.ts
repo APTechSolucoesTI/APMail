@@ -8,6 +8,7 @@ import { queryClient } from './query-client';
 export type ArchiveTransferScope = { tenantId: string; userId: string; mailboxId: string };
 export type ArchiveTransfer = {
   folderOrder: ArchiveFolderOrder;
+  targetFolder: string | null;
   scope: ArchiveTransferScope;
   runId: number;
   file: File | null;
@@ -71,6 +72,7 @@ export function startArchiveTransfer(
   fingerprint: string,
   initial: MailArchiveTask | null,
   folderOrder: ArchiveFolderOrder = initial?.folder_order ?? 'original',
+  targetFolder: string | null = initial?.target_folder ?? null,
 ) {
   const id = key(scope);
   const active = runs.get(id);
@@ -85,6 +87,7 @@ export function startArchiveTransfer(
     filename: file.name,
     fingerprint,
     folderOrder,
+    targetFolder,
     task: initial,
     progress: Math.floor((Number(initial?.uploaded_bytes ?? 0) * 100) / file.size),
     status: 'sending',
@@ -114,7 +117,8 @@ export function startArchiveTransfer(
               t.filename === file.name &&
               Number(t.size_bytes) === file.size &&
               t.upload_fingerprint === fingerprint &&
-              t.folder_order === folderOrder,
+              t.folder_order === folderOrder &&
+              (t.target_folder ?? null) === targetFolder,
           ) ?? null;
       }
       if (!task || task.state === 'uploading') {
@@ -133,6 +137,7 @@ export function startArchiveTransfer(
             size_bytes: file.size,
             upload_fingerprint: fingerprint,
             folder_order: folderOrder,
+            target_folder: targetFolder,
           },
         });
       }

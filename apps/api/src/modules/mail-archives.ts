@@ -28,6 +28,7 @@ import { registerMailArchiveExports } from './mail-archive-exports.js';
 
 const taskColumns = [
   'folder_order',
+  'target_folder',
   'mark_read',
   'id',
   'filename',
@@ -203,6 +204,7 @@ export async function registerMailArchives(app: FastifyInstance, r: Resources) {
           created_by: c.userId,
           filename: b.filename,
           folder_order: b.folder_order,
+          target_folder: b.target_folder ?? null,
           format,
           size_bytes: b.size_bytes,
           upload_fingerprint: b.upload_fingerprint ?? null,
@@ -215,7 +217,13 @@ export async function registerMailArchives(app: FastifyInstance, r: Resources) {
         action: 'mail.archive_created',
         entityType: 'mailbox',
         entityId: id,
-        metadata: { import_id: row.id, format, bytes: b.size_bytes, folder_order: b.folder_order },
+        metadata: {
+          import_id: row.id,
+          format,
+          bytes: b.size_bytes,
+          folder_order: b.folder_order,
+          target_folder: b.target_folder ?? null,
+        },
         ip: c.ip,
       });
       return row;

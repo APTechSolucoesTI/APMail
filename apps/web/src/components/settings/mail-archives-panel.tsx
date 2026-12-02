@@ -74,6 +74,8 @@ export function MailArchivesPanel({ mailboxId }: { mailboxId: string }) {
   const [fingerprint, setFingerprint] = useState<string | null>(null);
   const [uploadTask, setUploadTask] = useState<MailArchiveTask | null>(null);
   const [folderOrder, setFolderOrder] = useState<ArchiveFolderOrder>('original');
+  const [useTargetFolder, setUseTargetFolder] = useState(false);
+  const [targetFolder, setTargetFolder] = useState('Backup ZOHO');
   const selection = useRef(0),
     fileInput = useRef<HTMLInputElement | null>(null);
   const [acting, setActing] = useState<string | null>(null);
@@ -146,7 +148,11 @@ export function MailArchivesPanel({ mailboxId }: { mailboxId: string }) {
       if (version !== selection.current) return;
       setFingerprint(hash);
       setUploadTask(pending ?? null);
-      if (pending) setFolderOrder(pending.folder_order);
+      if (pending) {
+        setFolderOrder(pending.folder_order);
+        setUseTargetFolder(!!pending.target_folder);
+        if (pending.target_folder) setTargetFolder(pending.target_folder);
+      }
       setProgress(Math.floor((Number(pending?.uploaded_bytes ?? 0) * 100) / value.size));
       const result = await api<Admission>(
         '/mailboxes/' + mailboxId + '/archive-imports/preflight',
@@ -175,6 +181,11 @@ export function MailArchivesPanel({ mailboxId }: { mailboxId: string }) {
       selectedFingerprint,
       uploadTask ?? transfer?.task ?? null,
       transfer?.file ? transfer.folderOrder : folderOrder,
+      transfer?.file
+        ? transfer.targetFolder
+        : useTargetFolder
+          ? targetFolder.replace(/[\\/]/g, '').trim().slice(0, 100) || null
+          : null,
     );
     setFile(null);
     setUploadTask(null);
@@ -278,6 +289,38 @@ export function MailArchivesPanel({ mailboxId }: { mailboxId: string }) {
               A retomada mantém a ordem escolhida no início do envio.
             </p>
           )}
+        </div>
+        <div className="space-y-2">
+          <label className="flex items-center gap-2 text-sm font-medium">
+            <input
+              type="checkbox"
+              className="size-4 accent-primary"
+              checked={
+                uploadTask
+                  ? !!uploadTask.target_folder
+                  : transfer?.file
+                    ? !!transfer.targetFolder
+                    : useTargetFolder
+              }
+              disabled={busy || !!uploadTask || !!transfer?.file}
+              onChange={(e) => setUseTargetFolder(e.target.checked)}
+            />
+            Importar tudo dentro de uma pasta separada (somente consulta)
+          </label>
+          {(uploadTask?.target_folder || transfer?.targetFolder || useTargetFolder) && (
+            <Input
+              aria-label="Nome da pasta de destino"
+              className="w-full sm:w-80"
+              maxLength={100}
+              value={uploadTask?.target_folder ?? transfer?.targetFolder ?? targetFolder}
+              disabled={busy || !!uploadTask || !!transfer?.file}
+              onChange={(e) => setTargetFolder(e.target.value)}
+            />
+          )}
+          <p className="text-sm text-muted-foreground">
+            Mantém as pastas do backup (Caixa de entrada, Enviados…) dentro dessa pasta, sem
+            misturar com as pastas atuais da caixa. Ideal para histórico de outro provedor.
+          </p>
         </div>
         {selectedFile && (
           <p className="break-all text-sm">

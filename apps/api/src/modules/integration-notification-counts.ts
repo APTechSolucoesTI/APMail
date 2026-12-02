@@ -35,11 +35,10 @@ export async function integrationNotificationCounts(
         and ${activeInvitationPredicate(tenantId, userId, sql`si.thread_id`)}
     ), visible as (
       select m.id,m.mailbox_id,m.thread_id,m.message_at,m.direction,m.is_automated,m.is_mdn,m.source_kind,m.mdn_provider_seen,
-        t.queue_status,t.queue_excluded,t.manual_done_at,us.last_read_at
+        t.queue_status,t.queue_excluded,t.manual_done_at,t.last_read_at
       from threads t join mailboxes box on box.id=t.mailbox_id and box.tenant_id=t.tenant_id and box.deleted_at is null
       join messages m on m.thread_id=t.id and m.tenant_id=t.tenant_id and m.mailbox_id=t.mailbox_id
       join folders f on f.id=m.folder_id and f.mailbox_id=m.mailbox_id and f.tenant_id=m.tenant_id and f.deleted_at is null
-      left join thread_user_state us on us.thread_id=t.id and us.tenant_id=t.tenant_id and us.user_id=${userId}
       where t.tenant_id=${tenantId} and t.deleted_at is null and m.deleted_at is null
         and coalesce(f.special_use::text,'') not in ('trash','junk')
         and (

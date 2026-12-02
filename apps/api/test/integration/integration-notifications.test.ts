@@ -326,7 +326,7 @@ it('exclui somente chaves revogadas da própria empresa e remove seus vínculos'
   expect((await admin('DELETE', path)).statusCode).toBe(404);
 });
 
-it('conta mensagens por usuário, reflete leitura e novos recebimentos sem alterar dados', async () => {
+it('conta mensagens por usuário, reflete leitura compartilhada e novos recebimentos sem alterar dados', async () => {
   const u = await user(),
     key = await token([u]),
     b = await box(u);
@@ -375,7 +375,8 @@ it('conta mensagens por usuário, reflete leitura e novos recebimentos sem alter
   await message(b, u, first.thread, b.inbox, new Date(Date.now() + 1000));
   expect(data(await notify(key.token, u.email)).unread).toBe(1);
   const ownerKey = await token([owner]);
-  expect(data(await notify(ownerKey.token, owner.email)).unread).toBe(6);
+  // Read state is shared by the mailbox: what the member read is read for the owner too.
+  expect(data(await notify(ownerKey.token, owner.email)).unread).toBe(1);
   expect((await mailAction(second.thread, 'done', owner)).statusCode).toBe(200);
   expect(data(await notify(key.token, u.email)).pending).toBe(2);
   expect((await mailAction(second.thread, 'reopen', owner)).statusCode).toBe(200);

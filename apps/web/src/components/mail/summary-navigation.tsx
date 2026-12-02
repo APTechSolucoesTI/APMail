@@ -2,11 +2,12 @@ import { Link } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
 import { Inbox, Layers, UserCheck, Hourglass, Clock, CheckCircle2, AlarmClock } from 'lucide-react';
 import { api } from '@/lib/api';
-import { useTenantId, useMailQueues } from '@/lib/auth';
+import { useTenantId, useMailQueues, useOverdueQueueLabel } from '@/lib/auth';
 import { NavigationGroup } from '@/components/layout/navigation-group';
 import { QUEUE_LABELS } from '@apmail/shared';
 
 export function SummaryNavigation({ onNavigate }: { onNavigate: () => void }) {
+  const overdueLabel = useOverdueQueueLabel();
   const counts = useQuery({
     queryKey: ['queue-counts', useTenantId(), 'summary'],
     queryFn: () => api<Record<string, number>>('/mail-summary/queue-counts'),
@@ -52,7 +53,7 @@ export function SummaryNavigation({ onNavigate }: { onNavigate: () => void }) {
               <AlarmClock className="size-4 shrink-0" aria-hidden />
             )}
             <span className="min-w-0 flex-1">
-              {queue === 'overdue' ? 'Fora do SLA' : QUEUE_LABELS[queue]}
+              {queue === 'overdue' ? overdueLabel : QUEUE_LABELS[queue]}
             </span>
             <span
               className="font-mono text-xs"

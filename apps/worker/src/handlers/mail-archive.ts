@@ -114,7 +114,9 @@ export async function handleMailArchive(r: WorkerResources, importId: string, jo
         }
         if (box.receiving_protocol !== 'imap')
           await ensureLocalFolders(r.db, box.tenant_id, box.id);
-        const resolveFolder = await createArchiveFolderResolver(r.db, box);
+        const resolveFolder = await createArchiveFolderResolver(r.db, box, {
+          targetFolder: task.target_folder,
+        });
         // Analysis preserves empty folders and paths before any checkpoint is advanced.
         const manifest = Array.isArray(task.folder_manifest)
           ? task.folder_manifest.filter((path): path is string => typeof path === 'string')
