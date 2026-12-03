@@ -35,8 +35,8 @@ prune_backups
 [[ "$mode" != --prune-only ]] || exit 0
 
 container() {
-  local ids
-  ids=$(docker ps -q --filter "label=com.docker.compose.project=$project" --filter "label=com.docker.compose.service=$1")
+  local ids scope=${2:--q}
+  ids=$(docker ps "$scope" --filter "label=com.docker.compose.project=$project" --filter "label=com.docker.compose.service=$1")
   [[ -n "$ids" && "$ids" != *$'\n'* ]] || { echo "Serviço $1 ausente ou duplicado" >&2; return 1; }
   printf '%s' "$ids"
 }
@@ -45,6 +45,33 @@ worker=$(container worker)
 postgres=$(container postgres)
 redis=$(container redis)
 api_image=$(docker inspect --format '{{.Image}}' "$api")
+stage_image=${APMAIL_BACKUP_STAGE_IMAGE:-}
+max_pause=${APMAIL_BACKUP_MAX_PAUSE_SECONDS:-600}
+[[ "$max_pause" =~ ^[1-9][0-9]{0,4}$ ]] || { echo 'Prazo de pausa inválido' >&2; exit 1; }
+if [[ -n "$stage_image" ]]; then
+  source_volume=$(docker inspect --format '{{range .Mounts}}{{if and (eq .Type "volume") (eq .Destination "/data/storage")}}{{.Name}}{{end}}{{end}}' "$api")
+  [[ "$source_volume" =~ ^[a-zA-Z0-9][a-zA-Z0-9_.-]*$ ]] || { echo 'Volume do APMail inválido' >&2; exit 1; }
+  stage_volume="${project}_backup_stage"
+  [[ "$stage_volume" != "$source_volume" ]]
+  docker image inspect "$stage_image" >/dev/null
+  docker volume create --label "apmail.backup.project=$project" "$stage_volume" >/dev/null
+  [[ $(docker volume inspect -f '{{index .Labels "apmail.backup.project"}}' "$stage_volume") == "$project" ]]
+fi
+
+copy_storage() {
+  "$@" docker run --rm --network none --user 0 --entrypoint rsync \
+    --mount "type=volume,src=$source_volume,dst=/source,readonly" \
+    --mount "type=volume,src=$stage_volume,dst=/snapshot" \
+    "$stage_image" -a --numeric-ids --delete /source/ /snapshot/
+}
+
+if [[ -n "$stage_image" ]]; then
+  # Most data is copied while the application continues to serve requests.
+  copy_status=0
+  copy_storage || copy_status=$?
+  if ((copy_status != 0 && copy_status != 24)); then exit "$copy_status"; fi
+fi
+
 stamp=$(date -u +%Y%m%dT%H%M%SZ)
 target="$backup_root/$stamp"
 mkdir "$target"
@@ -53,9 +80,10 @@ mkdir "$target"
 docker exec "$api" node -e 'for (const key of ["SESSION_SECRET", "CREDENTIALS_ENCRYPTION_KEY"]) { if (!process.env[key]) process.exit(1); console.log(key + "=" + process.env[key]); }' > "$target/secrets.env"
 
 resume_service() {
-  local service=$1 id=$2 attempt
+  local service=$1 id attempt
   for attempt in 1 2 3; do
-    if timeout 30s docker start "$id" >/dev/null &&
+    # Compose may have replaced the containers during the backup.
+    if id=$(container "$service" -aq) && timeout 30s docker start "$id" >/dev/null &&
       [[ $(timeout 10s docker inspect --format '{{.State.Running}}' "$id") == true ]]; then
       return 0
     fi
@@ -67,8 +95,8 @@ resume_service() {
 
 resume() {
   local failed=0
-  resume_service api "$api" || failed=1
-  resume_service worker "$worker" || failed=1
+  resume_service api || failed=1
+  resume_service worker || failed=1
   if ((failed)); then return 1; fi
   needs_resume=0
   printf 'API e worker em execução às %s.\n' "$(date -Is)"
@@ -87,12 +115,28 @@ needs_resume=1
 trap on_exit EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
-docker stop --time 45 "$api" "$worker" >/dev/null
-docker exec "$postgres" sh -c 'pg_dump -U "$POSTGRES_USER" -Fc "$POSTGRES_DB"' > "$target/apmail.dump"
-docker run --rm --network none --volumes-from "$api:ro" --entrypoint tar "$api_image" -C /data/storage -czf - . > "$target/storage.tar.gz"
-docker exec "$redis" redis-cli SAVE >/dev/null
-docker cp "$redis:/data/dump.rdb" "$target/redis.rdb"
+deadline=$((SECONDS + max_pause))
+within_pause() {
+  local remaining=$((deadline - SECONDS))
+  if ((remaining <= 0)); then echo 'Prazo de pausa do backup esgotado.' >&2; return 124; fi
+  timeout --kill-after=5s "${remaining}s" "$@"
+}
+within_pause docker stop --time 45 "$api" "$worker" >/dev/null
+within_pause docker exec "$postgres" sh -c 'pg_dump -U "$POSTGRES_USER" -Fc "$POSTGRES_DB"' > "$target/apmail.dump"
+if [[ -n "$stage_image" ]]; then
+  # A second pass freezes the copy while the writers are paused.
+  copy_storage within_pause
+else
+  within_pause docker run --rm --network none --volumes-from "$api:ro" --entrypoint tar "$api_image" -C /data/storage -czf - . > "$target/storage.tar.gz"
+fi
+within_pause docker exec "$redis" redis-cli SAVE >/dev/null
+within_pause docker cp "$redis:/data/dump.rdb" "$target/redis.rdb"
 if [[ "${APMAIL_BACKUP_LEAVE_STOPPED:-false}" != true ]]; then resume; fi
+if [[ -n "$stage_image" ]]; then
+  docker run --rm --network none --user 0 \
+    --mount "type=volume,src=$stage_volume,dst=/snapshot,readonly" \
+    --entrypoint tar "$stage_image" -C /snapshot -czf - . > "$target/storage.tar.gz"
+fi
 chmod 600 "$target"/*
 printf '%s\n' "$project" > "$target/project.txt"
 (cd "$target" && sha256sum apmail.dump storage.tar.gz redis.rdb secrets.env project.txt > checksums.sha256)
