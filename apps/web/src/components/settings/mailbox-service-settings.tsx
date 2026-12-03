@@ -47,6 +47,7 @@ export function MailboxServiceSettings({ mailbox }: { mailbox: MailboxConfigurat
           mailbox.owner_user_id,
           mailbox.queues_enabled,
           mailbox.transport_destination_id,
+          mailbox.sla_schedule_mode,
         ])}
         schema={z
           .object({
@@ -56,6 +57,7 @@ export function MailboxServiceSettings({ mailbox }: { mailbox: MailboxConfigurat
               .transform((value) => value || null),
             owner_user_id: z.union([z.uuid(), z.literal('')]).transform((value) => value || null),
             queues_enabled: z.boolean(),
+            sla_schedule_mode: z.enum(['global', 'user']),
           })
           .refine((value) => value.box_type !== 'individual' || !!value.owner_user_id, {
             path: ['owner_user_id'],
@@ -70,6 +72,7 @@ export function MailboxServiceSettings({ mailbox }: { mailbox: MailboxConfigurat
           owner_user_id: mailbox.owner_user_id ?? '',
           transport_destination_id: mailbox.transport_destination_id ?? '',
           queues_enabled: mailbox.queues_enabled ?? true,
+          sla_schedule_mode: mailbox.sla_schedule_mode ?? 'global',
         }}
         fields={[
           {
@@ -124,6 +127,17 @@ export function MailboxServiceSettings({ mailbox }: { mailbox: MailboxConfigurat
             label: 'Utilizar filas',
             type: 'checkbox',
             help: 'Exibe as filas, os status e as ações de atendimento nesta caixa.',
+          },
+          {
+            name: 'sla_schedule_mode',
+            label: 'Tipo de horário de atendimento',
+            type: 'select',
+            visibleWhen: (values) => values.box_type !== 'transport',
+            options: [
+              { value: 'global', label: 'Global (horário da empresa)' },
+              { value: 'user', label: 'Por usuário (horário do responsável)' },
+            ],
+            help: 'Calendário usado para contar o SLA e a primeira resposta desta caixa. Global: horário de atendimento da empresa (Empresa → Horário de atendimento), igual para todos; indicado para caixas compartilhadas. Por usuário: horário de acesso do responsável; sem responsável ou sem horário, usa o da empresa.',
           },
         ]}
         submitLabel="Salvar atendimento da caixa"

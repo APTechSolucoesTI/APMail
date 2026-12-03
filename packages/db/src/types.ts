@@ -789,6 +789,10 @@ export interface Mailboxes {
    */
   queues_enabled: Generated<boolean>;
   receiving_protocol: Generated<'imap' | 'pop3' | 'local'>;
+  /**
+   * SLA calendar: global = company service hours; user = responsible user hours with company fallback.
+   */
+  sla_schedule_mode: Generated<'global' | 'user'>;
   smtp_host: string;
   smtp_port: Generated<number>;
   smtp_secure: Generated<boolean>;

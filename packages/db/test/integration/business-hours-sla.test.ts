@@ -65,41 +65,107 @@ it('pauses SLA outside business hours, breaks, weekends and holidays', async () 
   ).toBe(90);
 });
 
-it('uses the responsible schedule and the company limit for overdue', async () => {
-  const tenant = randomUUID(),
-    user = randomUUID();
-  await db
-    .insertInto('tenants')
-    .values({
-      id: tenant,
-      name: 'SLA QA',
-      slug: tenant,
-      settings: JSON.stringify({ sla_first_response_minutes: 30 }),
-    })
-    .execute();
-  await db
-    .insertInto('users')
-    .values({ id: user, email: user + '@example.test', full_name: 'SLA QA', password_hash: 'x' })
-    .execute();
-  await db
-    .insertInto('tenant_members')
-    .values({
-      tenant_id: tenant,
-      user_id: user,
-      role: 'member',
-      access_schedule: JSON.stringify(schedule),
-    })
-    .execute();
-  const overdue = async (start: string, at: string, who: string | null) =>
-    (
-      await sql<{
-        v: boolean;
-      }>`select sla_is_overdue(${tenant}::uuid,null::uuid,${who}::uuid,${start}::timestamptz,${at}::timestamptz) v`.execute(
-        db,
-      )
-    ).rows[0]!.v;
-  expect(await overdue('2026-11-27T17:50:00-03:00', '2026-11-30T08:19:00-03:00', user)).toBe(false);
-  expect(await overdue('2026-11-27T17:50:00-03:00', '2026-11-30T08:21:00-03:00', user)).toBe(true);
-  // Nobody responsible and no shared schedule: continuous time.
-  expect(await overdue('2026-11-27T17:50:00-03:00', '2026-11-27T18:21:00-03:00', null)).toBe(true);
+it('uses the mailbox policy: company hours for global, responsible hours for per-user', async () => {
+  const weekday = [{ start: '08:00', end: '18:00' }];
+  const company = {
+    enabled: true,
+    weekly: [[], weekday, weekday, weekday, weekday, weekday, []],
+    exceptions: [],
+  };
+  const long = [{ start: '07:00', end: '17:15' }];
+  const nadel = {
+    enabled: true,
+    weekly: [[], long, long, long, long, [{ start: '07:00', end: '16:15' }], []],
+    exceptions: [],
+  };
+  const setup = async (service: unknown) => {
+    const tenant = randomUUID();
+    await db
+      .insertInto('tenants')
+      .values({
+        id: tenant,
+        name: 'SLA QA',
+        slug: tenant,
+        settings: JSON.stringify({ sla_first_response_minutes: 30, service_schedule: service }),
+      })
+      .execute();
+    const people: Record<string, string> = {};
+    for (const [name, hours] of [
+      ['agent', nadel],
+      ['admin', null],
+    ] as const) {
+      const id = randomUUID();
+      people[name] = id;
+      await db
+        .insertInto('users')
+        .values({ id, email: id + '@example.test', full_name: name, password_hash: 'x' })
+        .execute();
+      await db
+        .insertInto('tenant_members')
+        .values({
+          tenant_id: tenant,
+          user_id: id,
+          role: name === 'admin' ? 'admin' : 'member',
+          access_schedule: hours ? JSON.stringify(hours) : null,
+        })
+        .execute();
+    }
+    const box = async (mode: 'global' | 'user') =>
+      (
+        await db
+          .insertInto('mailboxes')
+          .values({
+            tenant_id: tenant,
+            name: 'Caixa ' + mode,
+            email_address: randomUUID() + '@example.test',
+            receiving_protocol: 'pop3',
+            username: 'qa',
+            imap_host: 'localhost',
+            smtp_host: 'localhost',
+            box_type: 'global',
+            sla_schedule_mode: mode,
+          })
+          .returning('id')
+          .executeTakeFirstOrThrow()
+      ).id;
+    const overdue = async (mailbox: string, who: string | null, start: string, at: string) =>
+      (
+        await sql<{
+          v: boolean;
+        }>`select sla_is_overdue(${tenant}::uuid,${mailbox}::uuid,${who}::uuid,${start}::timestamptz,${at}::timestamptz) v`.execute(
+          db,
+        )
+      ).rows[0]!.v;
+    return { people, box, overdue };
+  };
+  const { people, box, overdue } = await setup(company);
+  const global = await box('global'),
+    perUser = await box('user');
+  const friday = '2026-11-27T17:50:00-03:00';
+  // Global: Friday 17:50 counts 10 min, resumes Monday 08:00, due 08:20 — whoever is responsible.
+  for (const who of [people.agent!, people.admin!, null]) {
+    expect(await overdue(global, who, friday, '2026-11-30T08:19:00-03:00')).toBe(false);
+    expect(await overdue(global, who, friday, '2026-11-30T08:21:00-03:00')).toBe(true);
+  }
+  // Global: Friday 18:01 starts Monday 08:00, due 08:30.
+  expect(
+    await overdue(global, null, '2026-11-27T18:01:00-03:00', '2026-11-30T08:29:00-03:00'),
+  ).toBe(false);
+  expect(
+    await overdue(global, null, '2026-11-27T18:01:00-03:00', '2026-11-30T08:31:00-03:00'),
+  ).toBe(true);
+  // Per user: the agent's Friday ends 16:15, so it starts Monday 07:00, due 07:30.
+  expect(await overdue(perUser, people.agent!, friday, '2026-11-30T07:29:00-03:00')).toBe(false);
+  expect(await overdue(perUser, people.agent!, friday, '2026-11-30T07:31:00-03:00')).toBe(true);
+  // Per user without own hours (admin) or without responsible: company hours.
+  for (const who of [people.admin!, null]) {
+    expect(await overdue(perUser, who, friday, '2026-11-30T08:19:00-03:00')).toBe(false);
+    expect(await overdue(perUser, who, friday, '2026-11-30T08:21:00-03:00')).toBe(true);
+  }
+  // Transfer: the new responsible's calendar applies to the whole open wait.
+  expect(await overdue(perUser, people.admin!, friday, '2026-11-30T07:31:00-03:00')).toBe(false);
+  // No company hours configured: a global mailbox counts continuous time.
+  const none = await setup(undefined);
+  const plain = await none.box('global');
+  expect(await none.overdue(plain, null, friday, '2026-11-27T18:21:00-03:00')).toBe(true);
 });

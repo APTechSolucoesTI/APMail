@@ -31,6 +31,7 @@ const publicColumns = [
   'box_type',
   'transport_destination_id',
   'queues_enabled',
+  'sla_schedule_mode',
   'owner_user_id',
   'receiving_protocol',
   'id',
@@ -207,6 +208,7 @@ export async function registerMailboxRoutes(app: FastifyInstance, r: Resources) 
     await assertMailboxSlot(r.db, c.tenantId);
     if (b.receiving_protocol !== 'local') await assertMailboxConnection(r.env, b);
     const { password, members, sync_days, ...data } = b;
+    data.sla_schedule_mode ??= data.box_type === 'individual' ? 'user' : 'global';
     const box = await r.db.transaction().execute(async (tx) => {
       if (data.box_type === 'transport')
         await validateTransport(tx, c, data.receiving_protocol, data.transport_destination_id);

@@ -1,8 +1,9 @@
 import { MailPolicyProgress } from './mail-policy-progress';
 import { MailRetentionPolicy } from './mail-retention-policy';
+import { ScheduleForm } from './access-schedule-editor';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
-import { Building2, Mail, HardDrive } from 'lucide-react';
+import { Building2, Mail, HardDrive, Clock3 } from 'lucide-react';
 import { z } from 'zod';
 import {
   companyDetailsSchema,
@@ -11,6 +12,8 @@ import {
   mailboxSyncDaysSchema,
   MAILBOX_SYNC_OPTIONS,
   timezoneSchema,
+  accessScheduleSchema,
+  defaultAccessSchedule,
   type CompanyDetails,
 } from '@apmail/shared';
 import { useAccess, useTenantId, type Mailbox } from '@/lib/auth';
@@ -142,7 +145,7 @@ export function CompanySettings() {
           name: 'settings.sla_first_response_minutes',
           label: 'Prazo da primeira resposta (minutos)',
           type: 'number',
-          help: 'Conta somente dentro do horário de acesso do responsável (Usuários → Horário de acesso).',
+          help: 'Conta somente dentro do horário de atendimento de cada caixa: Global (aba Horário de atendimento) ou Por usuário (horário de acesso do responsável).',
         },
         {
           name: 'settings.overdue_queue_label',
@@ -180,7 +183,7 @@ export function CompanySettings() {
         <Tabs value={tab} onValueChange={setTab} className="max-w-4xl gap-5">
           <TabsList
             aria-label="Configurações da empresa"
-            className="grid h-auto! w-full grid-cols-3 sm:inline-flex sm:w-fit"
+            className="grid h-auto! w-full grid-cols-2 sm:inline-flex sm:w-fit"
           >
             <TabsTrigger
               value="registration"
@@ -195,6 +198,10 @@ export function CompanySettings() {
             >
               <Mail aria-hidden className="hidden sm:block" />
               E-mail e contatos
+            </TabsTrigger>
+            <TabsTrigger value="hours" className="min-h-11 min-w-0 whitespace-normal sm:min-h-8">
+              <Clock3 aria-hidden className="hidden sm:block" />
+              Horário de atendimento
             </TabsTrigger>
             <TabsTrigger value="storage" className="min-h-11 min-w-0 whitespace-normal sm:min-h-8">
               <HardDrive aria-hidden className="hidden sm:block" />
@@ -265,6 +272,56 @@ export function CompanySettings() {
               ))}
               <MailRetentionPolicy />
             </div>
+          </TabsContent>
+          <TabsContent value="hours">
+            <section className="space-y-4 rounded-lg border bg-card p-4 sm:p-5">
+              <div>
+                <h2 className="text-lg font-semibold">Horário de atendimento da empresa</h2>
+                <p className="mt-1 text-sm text-muted-foreground">
+                  Calendário usado para contar o SLA e o tempo de primeira resposta. Fora do
+                  expediente, nos intervalos e nas exceções, a contagem fica pausada e retoma no
+                  próximo horário de atendimento. O prazo continua o configurado em Atendimento.
+                </p>
+                <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-muted-foreground">
+                  <li>
+                    Caixas com horário <strong className="text-foreground">Global</strong> usam
+                    somente este horário, para todos os usuários e administradores.
+                  </li>
+                  <li>
+                    Caixas com horário <strong className="text-foreground">Por usuário</strong> usam
+                    o horário de acesso do responsável; sem responsável ou sem horário individual,
+                    usam este horário.
+                  </li>
+                </ul>
+              </div>
+              <ScheduleForm
+                key={tenantId}
+                initial={{
+                  timezone: q.data.timezone,
+                  schedule: (() => {
+                    const parsed = accessScheduleSchema.safeParse(q.data.settings.service_schedule);
+                    return parsed.success ? parsed.data : defaultAccessSchedule();
+                  })(),
+                }}
+                onSave={async (schedule) => {
+                  await api('/tenant', {
+                    method: 'PATCH',
+                    body: { settings: { service_schedule: schedule } },
+                  });
+                  await client.invalidateQueries({ queryKey: ['tenant', tenantId] });
+                }}
+                copy={{
+                  alwaysLabel: 'Sem horário definido (24 horas)',
+                  alwaysHelp:
+                    'O SLA conta o tempo corrido, inclusive à noite, nos fins de semana e feriados.',
+                  note: 'Os horários seguem o fuso da empresa, definido em Cadastro.',
+                  emptyDay: 'Dias desativados não contam no SLA.',
+                  emptyException: 'Sem expediente: o SLA não conta nesta data.',
+                  submit: 'Salvar horário de atendimento',
+                  saved: 'Horário de atendimento da empresa salvo.',
+                }}
+              />
+            </section>
           </TabsContent>
           <TabsContent value="storage">
             <section className="space-y-4">

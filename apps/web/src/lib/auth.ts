@@ -51,6 +51,7 @@ export type Me = {
 };
 export type Mailbox = {
   box_type?: 'individual' | 'global' | 'transport';
+  sla_schedule_mode?: 'global' | 'user';
   transport_destination_id?: string | null;
   owner_user_id?: string | null;
   queues_enabled?: boolean;

@@ -94,14 +94,37 @@ function Intervals({
     </div>
   );
 }
-function ScheduleForm({
+export type ScheduleFormCopy = {
+  alwaysLabel: string;
+  alwaysHelp: string;
+  note: string;
+  emptyDay: string;
+  emptyException: string;
+  submit: string;
+  saved: string;
+};
+const accessCopy: ScheduleFormCopy = {
+  alwaysLabel: 'Pode acessar a qualquer horário',
+  alwaysHelp: 'Sem restrição de dias ou horários, incluindo feriados.',
+  note: 'Com a restrição ativa, o acesso é bloqueado ao fim do expediente, mesmo com a sessão aberta. Nas caixas com horário "Por usuário", o SLA dos atendimentos desta pessoa só conta dentro deste expediente.',
+  emptyDay: 'Dias desativados não permitem acesso.',
+  emptyException: 'Sem expediente: acesso bloqueado nesta data.',
+  submit: 'Salvar horário de acesso',
+  saved: 'Horário de acesso salvo.',
+};
+/** Weekly schedule + dated exceptions; user access hours or company service hours. */
+export function ScheduleForm({
   userId,
   initial,
   onDone,
+  onSave,
+  copy = accessCopy,
 }: {
-  userId: string;
+  userId?: string;
   initial: ScheduleResponse;
-  onDone: () => void;
+  onDone?: () => void;
+  onSave?: (schedule: AccessSchedule) => Promise<unknown>;
+  copy?: ScheduleFormCopy;
 }) {
   const client = useQueryClient();
   const [saving, setSaving] = useState(false);
@@ -121,11 +144,14 @@ function ScheduleForm({
     setSaving(true);
     setFailure(null);
     try {
-      await api('/members/' + userId + '/access-schedule', { method: 'PUT', body: schedule });
-      await client.invalidateQueries({ queryKey: ['members'] });
-      await client.invalidateQueries({ queryKey: ['member-access-schedule'] });
-      toast.success('Horário de acesso salvo.');
-      onDone();
+      if (onSave) await onSave(schedule);
+      else {
+        await api('/members/' + userId + '/access-schedule', { method: 'PUT', body: schedule });
+        await client.invalidateQueries({ queryKey: ['members'] });
+        await client.invalidateQueries({ queryKey: ['member-access-schedule'] });
+      }
+      toast.success(copy.saved);
+      onDone?.();
     } catch (error) {
       setFailure(
         error instanceof Error ? error.message : 'Não foi possível salvar. Tente novamente.',
@@ -148,11 +174,9 @@ function ScheduleForm({
       <div className="flex items-start justify-between gap-4 rounded-lg border bg-muted/40 p-4">
         <div>
           <Label htmlFor="schedule-always" className="text-sm font-semibold">
-            Pode acessar a qualquer horário
+            {copy.alwaysLabel}
           </Label>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Sem restrição de dias ou horários, incluindo feriados.
-          </p>
+          <p className="mt-1 text-sm text-muted-foreground">{copy.alwaysHelp}</p>
         </div>
         <Switch
           id="schedule-always"
@@ -163,8 +187,7 @@ function ScheduleForm({
       </div>
       <p className="text-sm text-muted-foreground">
         Fuso da empresa: <strong className="font-medium text-foreground">{initial.timezone}</strong>
-        . Com a restrição ativa, o acesso é bloqueado ao fim do expediente, mesmo com a sessão
-        aberta. O SLA dos atendimentos desta pessoa só conta dentro deste expediente.
+        . {copy.note}
       </p>
       <fieldset
         disabled={!value.enabled || saving}
@@ -175,8 +198,7 @@ function ScheduleForm({
             Expediente semanal
           </h3>
           <p className="text-sm text-muted-foreground">
-            Horários no formato 08:00. Para terminar à meia-noite, use 24:00. Dias desativados não
-            permitem acesso.
+            Horários no formato 08:00. Para terminar à meia-noite, use 24:00. {copy.emptyDay}
           </p>
           <div className="divide-y rounded-lg border">
             {[1, 2, 3, 4, 5, 6, 0].map((day) => (
@@ -328,9 +350,7 @@ function ScheduleForm({
                   }
                 />
               ) : (
-                <p className="text-sm text-muted-foreground">
-                  Sem expediente: acesso bloqueado nesta data.
-                </p>
+                <p className="text-sm text-muted-foreground">{copy.emptyException}</p>
               )}
             </div>
           ))}
@@ -347,11 +367,13 @@ function ScheduleForm({
         </p>
       )}
       <div className="sticky -bottom-4 z-10 flex justify-end gap-2 border-t bg-background py-4 sm:-bottom-6">
-        <Button type="button" variant="outline" disabled={saving} onClick={onDone}>
-          Cancelar
-        </Button>
+        {onDone && (
+          <Button type="button" variant="outline" disabled={saving} onClick={onDone}>
+            Cancelar
+          </Button>
+        )}
         <Button type="submit" disabled={saving}>
-          {saving ? 'Salvando…' : 'Salvar horário de acesso'}
+          {saving ? 'Salvando…' : copy.submit}
         </Button>
       </div>
     </form>

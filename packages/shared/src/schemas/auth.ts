@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { companyDetailsSchema } from '../company.js';
 import { mailboxSyncDaysSchema } from '../mailbox-sync.js';
+import { accessScheduleSchema } from '../access-schedule.js';
 export const passwordSchema = z
   .string()
   .min(8, 'Use ao menos 8 caracteres.')
@@ -50,6 +51,8 @@ export const tenantSettingsSchema = z
     sla_first_response_minutes: z.number().int().min(1).max(43200),
     /** Company wording for the overdue queue; empty keeps "Fora do SLA". */
     overdue_queue_label: z.string().trim().max(40),
+    /** Company service hours: SLA calendar of mailboxes in "global" mode and fallback of "user" mode. */
+    service_schedule: accessScheduleSchema,
     default_sync_days: mailboxSyncDaysSchema,
     allow_external_auto_forward: z.boolean(),
     default_invitation_mailbox_id: z.union([
@@ -116,6 +119,8 @@ export const mailboxSchema = z.object({
   box_type: z.enum(['individual', 'global', 'transport']).default('global'),
   transport_destination_id: z.uuid().nullable().default(null),
   queues_enabled: z.boolean().default(true),
+  /** SLA calendar of the mailbox. Omitted on creation: individual = user, otherwise global. */
+  sla_schedule_mode: z.enum(['global', 'user']).optional(),
   owner_user_id: z.uuid().nullable().default(null),
   receiving_protocol: z.enum(['imap', 'pop3', 'local']).default('imap'),
   name: z.string().trim().min(2).max(80),
