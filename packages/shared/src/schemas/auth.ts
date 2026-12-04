@@ -121,6 +121,8 @@ export const mailboxSchema = z.object({
   queues_enabled: z.boolean().default(true),
   /** SLA calendar of the mailbox. Omitted on creation: individual = user, otherwise global. */
   sla_schedule_mode: z.enum(['global', 'user']).optional(),
+  /** Operators: all tickets, only their own, or their own plus unassigned. */
+  operator_visibility: z.enum(['all', 'own', 'own_unassigned']).optional(),
   owner_user_id: z.uuid().nullable().default(null),
   receiving_protocol: z.enum(['imap', 'pop3', 'local']).default('imap'),
   name: z.string().trim().min(2).max(80),

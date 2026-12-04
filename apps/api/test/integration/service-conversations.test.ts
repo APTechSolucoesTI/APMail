@@ -232,9 +232,9 @@ it('atribuição não inicia; leitura não inicia; início explícito funciona s
 
 it('operador restrito não contorna por URL, resumo, busca, filtros nem anexos', async () => {
   await db
-    .updateTable('tenants')
-    .set({ settings: asJson({ restrict_operators_to_assigned: true }) })
-    .where('id', '=', tenant)
+    .updateTable('mailboxes')
+    .set({ operator_visibility: 'own' })
+    .where('tenant_id', '=', tenant)
     .execute();
   try {
     expect((await call('GET', '/threads/' + ownThread, operator)).statusCode).toBe(200);
@@ -274,9 +274,9 @@ it('operador restrito não contorna por URL, resumo, busca, filtros nem anexos',
     expect(kpis.statusCode, kpis.body).toBe(200);
   } finally {
     await db
-      .updateTable('tenants')
-      .set({ settings: asJson({}) })
-      .where('id', '=', tenant)
+      .updateTable('mailboxes')
+      .set({ operator_visibility: 'all' })
+      .where('tenant_id', '=', tenant)
       .execute();
   }
   expect((await call('GET', '/threads/' + otherThread, operator)).statusCode).toBe(200);
@@ -471,9 +471,9 @@ it('resumo filtra caixa, responsável, status e período no servidor', async () 
 
 it('supervisor atribui ao operador restrito e o atendimento continua A Responder', async () => {
   await db
-    .updateTable('tenants')
-    .set({ settings: asJson({ restrict_operators_to_assigned: true }) })
-    .where('id', '=', tenant)
+    .updateTable('mailboxes')
+    .set({ operator_visibility: 'own' })
+    .where('tenant_id', '=', tenant)
     .execute();
   expect((await call('GET', '/threads/' + otherThread, operator)).statusCode).toBe(404);
   const assigned = await call('PUT', '/threads/' + otherThread + '/assignee', supervisor, {

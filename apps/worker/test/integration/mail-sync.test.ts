@@ -30,6 +30,7 @@ import {
 } from '../../src/handlers/mailbox-connection.js';
 import { handleMailboxSync } from '../../src/handlers/mailbox-sync.js';
 import { handleMailAction } from '../../src/handlers/mail-actions.js';
+import { handlePushSeen } from '../../src/imap/seen-sync.js';
 import { handleRulesApply } from '../../src/handlers/rules-apply.js';
 import { ensureSchedulers } from '../../src/handlers/ensure-schedulers.js';
 import { withMailboxLock } from '../../src/lib/mailbox-lock.js';
@@ -459,26 +460,107 @@ it('conecta IMAP e SMTP, registra scheduler e agrupa referências e assunto no m
   expect(html).not.toMatch(/<script|onerror|javascript:/);
   expect(html).toContain('data-apmail-cid');
 });
-it('estado de leitura é individual e viewer/editor não organizam mensagens', async () => {
+it('leitura é da caixa e sincroniza \\Seen com o IMAP nos dois sentidos; operador organiza', async () => {
+  const unreadOf = async (user: typeof owner, threadId: string) =>
+    (await api('GET', `/api/mailboxes/${boxId}/threads?folder_id=${sourceId}`, user))
+      .json()
+      .items.find((i: { id: string }) => i.id === threadId).is_unread as boolean;
   const list = await api('GET', `/api/mailboxes/${boxId}/threads?folder_id=${sourceId}`, viewer);
   expect(list.statusCode).toBe(200);
   const thread = list.json().items[0];
   expect(thread.is_unread).toBe(true);
+  const copies = await db
+    .selectFrom('messages')
+    .select(['id', 'imap_uid', 'imap_seen'])
+    .where('thread_id', '=', thread.id)
+    .where('folder_id', '=', sourceId)
+    .where('direction', '=', 'inbound')
+    .where('deleted_at', 'is', null)
+    .execute();
+  // Import keeps the provider state and never marks as read by itself (BODY.PEEK).
+  expect(copies.length).toBeGreaterThan(0);
+  expect(copies.every((c) => c.imap_seen === false)).toBe(true);
+  const uids = copies.map((c) => Number(c.imap_uid));
+  const remoteSeen = async () => {
+    const t = await client();
+    try {
+      await t.imap.connect();
+      const lock = await t.imap.getMailboxLock(sourcePath);
+      try {
+        const flags = await t.imap.fetchAll(uids, { uid: true, flags: true }, { uid: true });
+        return flags.map((m) => m.flags?.has('\\Seen') ?? false);
+      } finally {
+        lock.release();
+      }
+    } finally {
+      await t.close();
+    }
+  };
+  const remote = async (seen: boolean) => {
+    const t = await client();
+    try {
+      await t.imap.connect();
+      const lock = await t.imap.getMailboxLock(sourcePath);
+      try {
+        if (seen) await t.imap.messageFlagsAdd(uids, ['\\Seen'], { uid: true });
+        else await t.imap.messageFlagsRemove(uids, ['\\Seen'], { uid: true });
+      } finally {
+        lock.release();
+      }
+    } finally {
+      await t.close();
+    }
+  };
+  const syncFlags = async () => {
+    await db
+      .updateTable('mailboxes')
+      .set({ last_reconciled_at: null })
+      .where('id', '=', boxId)
+      .execute();
+    await sync();
+  };
+  expect(await remoteSeen()).toEqual(uids.map(() => false));
+  // APMail -> provider, shared by everyone with access to the mailbox.
   expect((await api('POST', `/api/threads/${thread.id}/read`, editor)).statusCode).toBe(200);
-  const read = await api('GET', `/api/mailboxes/${boxId}/threads?folder_id=${sourceId}`, editor);
-  expect(read.json().items.find((i: { id: string }) => i.id === thread.id).is_unread).toBe(false);
-  const unread = await api('GET', `/api/mailboxes/${boxId}/threads?folder_id=${sourceId}`, viewer);
-  expect(unread.json().items.find((i: { id: string }) => i.id === thread.id).is_unread).toBe(true);
-  for (const user of [viewer, editor])
-    expect(
-      (
-        await api('POST', `/api/mailboxes/${boxId}/messages/actions`, user, {
-          type: 'delete',
-          thread_ids: [thread.id],
-        })
-      ).statusCode,
-    ).toBe(403);
-});
+  expect(await unreadOf(viewer, thread.id)).toBe(false);
+  await handlePushSeen(r, boxId, 'qa-seen-' + randomUUID());
+  expect(await remoteSeen()).toEqual(uids.map(() => true));
+  // Provider -> APMail (another client marked it unread, then read again).
+  await remote(false);
+  await syncFlags();
+  expect(await unreadOf(editor, thread.id)).toBe(true);
+  await remote(true);
+  await syncFlags();
+  expect(await unreadOf(viewer, thread.id)).toBe(false);
+  // Unread in APMail removes only \Seen on the provider; a pending change is not overwritten.
+  expect((await api('POST', `/api/threads/${thread.id}/unread`, owner)).statusCode).toBe(200);
+  await syncFlags();
+  expect(await unreadOf(viewer, thread.id)).toBe(true);
+  expect(await remoteSeen()).toEqual(uids.map(() => false));
+  const pending = await db
+    .selectFrom('messages')
+    .select('id')
+    .where('thread_id', '=', thread.id)
+    .where('seen_sync_pending_at', 'is not', null)
+    .execute();
+  expect(pending).toEqual([]);
+  // Operators act like mailbox admins on tickets they can see; viewers only read.
+  expect(
+    (
+      await api('POST', `/api/mailboxes/${boxId}/messages/actions`, viewer, {
+        type: 'delete',
+        thread_ids: [thread.id],
+      })
+    ).statusCode,
+  ).toBe(403);
+  const flagged = await api('POST', `/api/mailboxes/${boxId}/messages/actions`, editor, {
+    type: 'set_flag',
+    flagged: true,
+    message_ids: [copies[0]!.id],
+  });
+  expect(flagged.statusCode, flagged.body).toBe(202);
+  await handleMailAction(r, flagged.json().action_id, 'qa-' + randomUUID(), true);
+}, 60000);
 it('move otimista é confirmado no IMAP e um job repetido não movimenta novamente', async () => {
   const m = await db
     .selectFrom('messages')

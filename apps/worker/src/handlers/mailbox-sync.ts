@@ -14,6 +14,7 @@ import { emitThreads } from '../lib/events.js';
 import { applyPendingRules } from './rules-apply.js';
 import { handlePop3Sync } from './pop3-sync.js';
 import { mailboxSyncSearch } from '../imap/sync-search.js';
+import { applyImapReadState, pullFolderFlags, pushFolderSeen } from '../imap/seen-sync.js';
 export async function handleMailboxSync(r: WorkerResources, mailboxId: string, jobId: string) {
   const retryDelays = [250, 1000];
   for (let attempt = 0; ; attempt++) {
@@ -73,7 +74,9 @@ async function syncMailboxAttempt(
         .execute();
     }
     const t = await transports(r.db, box, r.env),
-      affected = new Set<string>();
+      affected = new Set<string>(),
+      imported = new Set<string>(),
+      flagThreads = new Set<string>();
     const reconcile =
       !box.last_reconciled_at ||
       Date.now() - box.last_reconciled_at.getTime() > r.env.WORKER_RECONCILE_EVERY_MINUTES * 60000;
@@ -179,6 +182,7 @@ async function syncMailboxAttempt(
                 if (!msg) throw new Error('Mensagem não encontrada durante a importação.');
                 const threadId = await ingestMessage(r, box, folder, msg);
                 affected.add(threadId);
+                imported.add(threadId);
                 if (consecutive) lastUid = Math.max(lastUid, meta.uid);
               } catch (error) {
                 if (isStorageQuotaError(error)) {
@@ -213,6 +217,13 @@ async function syncMailboxAttempt(
               .where('id', '=', folder.id)
               .execute();
           }
+          // Two-way \Seen: store local changes first, then read provider flag changes
+          // (CONDSTORE incremental, or a flags-only scan on reconciliation).
+          await pushFolderSeen(r, box, folder, t.imap);
+          for (const thread of await pullFolderFlags(r, box, folder, t.imap, reconcile)) {
+            affected.add(thread);
+            flagThreads.add(thread);
+          }
           if (reconcile) {
             const present = new Set(Array.isArray(remote) ? remote : []);
             const local = await r.db
@@ -236,48 +247,6 @@ async function syncMailboxAttempt(
                 .execute();
               missing.forEach((m) => affected.add(m.thread_id));
             }
-            const recent = await t.imap.search(
-              { since: new Date(Date.now() - 30 * 86400000) },
-              { uid: true },
-            );
-            const recentUids = Array.isArray(recent) ? recent : [];
-            for (let offset = 0; offset < recentUids.length; offset += 200)
-              for await (const m of t.imap.fetch(
-                recentUids.slice(offset, offset + 200),
-                { uid: true, flags: true },
-                { uid: true },
-              )) {
-                const changed = await r.db
-                  .updateTable('messages')
-                  .set({ is_flagged: m.flags?.has('\\Flagged') ?? false })
-                  .where('folder_id', '=', folder.id)
-                  .where('imap_uid', '=', String(m.uid))
-                  .where('pending_action', '=', false)
-                  .where('is_flagged', '!=', m.flags?.has('\\Flagged') ?? false)
-                  .returning('thread_id')
-                  .execute();
-                changed.forEach((m) => affected.add(m.thread_id));
-                if (m.flags) {
-                  const seen = m.flags.has('\\Seen');
-                  const receipts = await r.db
-                    .updateTable('messages')
-                    .set({ mdn_provider_seen: seen })
-                    .where('folder_id', '=', folder.id)
-                    .where('imap_uid', '=', String(m.uid))
-                    .where('deleted_at', 'is', null)
-                    .where('is_mdn', '=', true)
-                    .where('pending_action', '=', false)
-                    .where((eb) =>
-                      eb.or([
-                        eb('mdn_provider_seen', 'is', null),
-                        eb('mdn_provider_seen', '!=', seen),
-                      ]),
-                    )
-                    .returning('thread_id')
-                    .execute();
-                  receipts.forEach((receipt) => affected.add(receipt.thread_id));
-                }
-              }
           }
         } finally {
           lock.release();
@@ -286,6 +255,12 @@ async function syncMailboxAttempt(
       await applyPendingRules(r, box, t.imap);
       if (affected.size)
         await r.db.transaction().execute((trx) => touchThreads(trx, [...affected], 'sync', null));
+      // New copies and provider flag changes update the shared read marker.
+      for (const thread of await applyImapReadState(r, box.tenant_id, [
+        ...imported,
+        ...flagThreads,
+      ]))
+        affected.add(thread);
       await r.db
         .updateTable('mailboxes')
         .set({

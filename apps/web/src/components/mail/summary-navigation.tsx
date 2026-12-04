@@ -25,7 +25,7 @@ export function SummaryNavigation({ onNavigate }: { onNavigate: () => void }) {
       >
         <Inbox className="size-4" />
         Caixas de entrada
-        <span className="ml-auto font-mono text-xs">{counts.data?.unread_inbox ?? '…'}</span>
+        <span className="ml-auto text-xs tabular-nums">{counts.data?.unread_inbox ?? '…'}</span>
       </Link>
       {queues &&
         (
@@ -56,7 +56,7 @@ export function SummaryNavigation({ onNavigate }: { onNavigate: () => void }) {
               {queue === 'overdue' ? overdueLabel : QUEUE_LABELS[queue]}
             </span>
             <span
-              className="font-mono text-xs"
+              className="text-xs tabular-nums"
               title={queue === 'done' ? 'Últimos 7 dias' : undefined}
             >
               {counts.data?.[queue === 'done' ? 'done_7d' : queue] ?? '…'}

@@ -17,7 +17,9 @@ describe('Fundação de domínio', () => {
     for (const permission of MAILBOX_PERMS) expect(can('mailbox_admin', permission)).toBe(true);
     expect(can('viewer', 'read')).toBe(true);
     expect(can('viewer', 'send')).toBe(false);
-    expect(can('editor', 'organize')).toBe(false);
+    // Operators act on tickets like mailbox admins; only management stays with admins.
+    expect(can('editor', 'organize')).toBe(true);
+    expect(can('editor', 'rules')).toBe(false);
     expect(can(null, 'read')).toBe(false);
   });
   it('renderiza e limita o nome do remetente sem injeção de cabeçalho', () => {

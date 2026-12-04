@@ -351,6 +351,8 @@ export async function ingestMessage(
           ),
           size_bytes: msg.size ?? 0,
           is_flagged: msg.flags?.has('\\Flagged') ?? false,
+          // Provider read state of IMAP copies (content was fetched with BODY.PEEK).
+          imap_seen: external || !msg.flags ? null : msg.flags.has('\\Seen'),
         })
         .execute();
       if (rawPath && msg.source)

@@ -16,7 +16,7 @@ export function InvitationsNavigation({ onNavigate }: { onNavigate: () => void }
       <Bell className="size-4 text-primary" />
       Convites
       <span
-        className="ml-auto rounded-sm bg-primary px-1.5 py-0.5 font-mono text-xs text-primary-foreground"
+        className="ml-auto rounded-sm bg-primary px-1.5 py-0.5 text-xs tabular-nums text-primary-foreground"
         aria-label={count + ' convites ativos'}
       >
         {count}

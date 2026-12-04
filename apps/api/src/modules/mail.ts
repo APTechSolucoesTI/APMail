@@ -144,6 +144,54 @@ export function mailEvents(r: Resources, mailboxId: string, ids: string[], userI
     for (const thread_id of ids)
       r.io.to('thread:' + thread_id).emit('thread:messages-changed', { thread_id });
 }
+/**
+ * Read/unread on an IMAP mailbox: mark the inbound provider copies with the desired \Seen
+ * and a pending timestamp, then ask the worker to store it (UID STORE). Pending copies are
+ * not overwritten by provider flags until stored, so local and remote changes do not loop.
+ */
+export async function queueImapSeen(
+  r: Resources,
+  tenantId: string,
+  mailboxId: string,
+  threadIds: string[],
+  seen: boolean,
+) {
+  const box = await r.db
+    .selectFrom('mailboxes')
+    .select('receiving_protocol')
+    .where('tenant_id', '=', tenantId)
+    .where('id', '=', mailboxId)
+    .executeTakeFirst();
+  if (box?.receiving_protocol !== 'imap' || !threadIds.length) return;
+  const changed = await r.db
+    .updateTable('messages')
+    .set({ imap_seen: seen, seen_sync_pending_at: new Date() })
+    .where('tenant_id', '=', tenantId)
+    .where('mailbox_id', '=', mailboxId)
+    .where('thread_id', 'in', threadIds)
+    .where('source_kind', '=', 'imap')
+    .where('direction', '=', 'inbound')
+    .where('deleted_at', 'is', null)
+    .where('imap_uid', 'is not', null)
+    .where((eb) => eb.or([eb('imap_seen', 'is', null), eb('imap_seen', '!=', seen)]))
+    .returning('id')
+    .execute();
+  if (!changed.length) return;
+  await r.queues['mailbox-sync']
+    .add(
+      'push-seen',
+      { mailbox_id: mailboxId },
+      {
+        jobId: toBullJobId('seen:' + mailboxId),
+        delay: 300,
+        attempts: 5,
+        backoff: { type: 'exponential', delay: 5000 },
+        removeOnComplete: true,
+        removeOnFail: true,
+      },
+    )
+    .catch(() => undefined);
+}
 type FolderNode = {
   id: string;
   name: string;
@@ -597,6 +645,7 @@ export async function registerMailRoutes(app: FastifyInstance, r: Resources) {
           .where('tenant_id', '=', c.tenantId)
           .returning('last_read_at')
           .executeTakeFirstOrThrow();
+        await queueImapSeen(r, c.tenantId, thread.mailbox_id, [thread.id], action === 'read');
         const personal = await r.db
           .selectFrom('thread_user_state')
           .select('is_pinned')
@@ -665,6 +714,8 @@ export async function registerMailRoutes(app: FastifyInstance, r: Resources) {
         .where('mailbox_id', '=', id)
         .execute();
     });
+    if (b.action === 'read' || b.action === 'unread')
+      await queueImapSeen(r, c.tenantId, id, ids, b.action === 'read');
     // Read state is shared: refresh every session watching the mailbox.
     mailEvents(r, id, ids, b.action === 'labels' ? c.userId : undefined);
     if (b.action === 'labels' && (b.global_add.length || b.global_remove.length))

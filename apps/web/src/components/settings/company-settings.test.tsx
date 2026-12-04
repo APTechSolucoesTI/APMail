@@ -85,41 +85,21 @@ it.each([
           sla_first_response_minutes: 480,
           default_sync_days: Number(value),
           archive_completed_after_days: 0,
-          restrict_operators_to_assigned: false,
           overdue_queue_label: '',
         },
       },
     }),
   );
 });
-it('saves operator restriction even when older settings are incomplete', async () => {
+it('no longer shows the operator restriction, now configured per mailbox', async () => {
   setup({ mail_queues_enabled: true });
   fireEvent.mouseDown(await screen.findByRole('tab', { name: 'E-mail e contatos' }), {
     button: 0,
     ctrlKey: false,
   });
-  expect(screen.getByText(/Vale para todas as caixas da empresa/)).toBeVisible();
-  expect(screen.queryByText(/Operadores das caixas globais/)).not.toBeInTheDocument();
-  fireEvent.click(
-    screen.getByRole('checkbox', { name: /Operadores da caixa só podem ver seus tickets/ }),
-  );
-  fireEvent.click(screen.getByRole('button', { name: 'Salvar atendimento' }));
-  await waitFor(() =>
-    expect(api).toHaveBeenCalledWith(
-      '/tenant',
-      expect.objectContaining({
-        body: {
-          settings: {
-            sla_first_response_minutes: 1440,
-            default_sync_days: 90,
-            archive_completed_after_days: 0,
-            restrict_operators_to_assigned: true,
-            overdue_queue_label: '',
-          },
-        },
-      }),
-    ),
-  );
+  expect(
+    screen.queryByRole('checkbox', { name: /Operadores da caixa só podem ver seus tickets/ }),
+  ).not.toBeInTheDocument();
 });
 it('separates registration, operations and storage without losing unsaved registration edits', async () => {
   setup();
@@ -182,7 +162,6 @@ it('saves the import period as a number without overwriting other settings', asy
           sla_first_response_minutes: 480,
           default_sync_days: 365,
           archive_completed_after_days: 30,
-          restrict_operators_to_assigned: false,
           overdue_queue_label: '',
         },
       },

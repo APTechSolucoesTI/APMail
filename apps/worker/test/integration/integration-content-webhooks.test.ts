@@ -373,9 +373,9 @@ it('aplica restrição de operador, convite pontual e encerramento sem reativaç
     privateOther = await message(privateBox),
     t = await token(u, [b.id, privateBox.id]);
   await db
-    .updateTable('tenants')
-    .set({ settings: asJson({ restrict_operators_to_assigned: true }) })
-    .where('id', '=', tenant)
+    .updateTable('mailboxes')
+    .set({ operator_visibility: 'own' })
+    .where('tenant_id', '=', tenant)
     .execute();
   expect((await get(t.token, u, `/messages?messageId=${mine.id}`)).statusCode).toBe(200);
   expect((await get(t.token, u, `/messages?messageId=${other.id}`)).statusCode).toBe(404);

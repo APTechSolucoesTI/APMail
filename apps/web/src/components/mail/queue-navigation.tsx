@@ -53,7 +53,7 @@ export function QueueNavigation({
             {queue === 'overdue' ? overdueLabel : label}
           </span>
           <span
-            className="shrink-0 font-mono text-xs tabular-nums"
+            className="shrink-0 text-xs tabular-nums"
             aria-label={queue === 'done' ? 'Concluídas nos últimos 7 dias' : undefined}
           >
             {q.data?.[queue === 'done' ? 'done_7d' : queue] ?? '…'}

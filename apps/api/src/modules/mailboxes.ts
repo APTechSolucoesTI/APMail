@@ -32,6 +32,7 @@ const publicColumns = [
   'transport_destination_id',
   'queues_enabled',
   'sla_schedule_mode',
+  'operator_visibility',
   'owner_user_id',
   'receiving_protocol',
   'id',

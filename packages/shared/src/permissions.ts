@@ -41,10 +41,29 @@ export const canDelegate = (
   capabilities: readonly string[] | undefined,
   permission: string,
 ): boolean => role === 'supervisor' && !!capabilities?.includes(permission);
+/**
+ * Ticket operations are the same for operators, supervisors and mailbox admins: they differ
+ * only in how many tickets they see (mailboxes.operator_visibility) and in mailbox management
+ * (rules) and team metrics (dashboard).
+ */
+export const OPERATIONAL_PERMS = [
+  'read',
+  'send',
+  'note',
+  'queue',
+  'assign_self',
+  'assign_others',
+  'organize',
+  'move',
+  'delete',
+  'restore',
+  'flag',
+  'cancel_any',
+] as const satisfies readonly MailboxPerm[];
 export const ROLE_PERMS: Record<MailboxRole, readonly MailboxPerm[]> = {
   viewer: ['read'],
-  editor: ['read', 'send', 'note', 'queue', 'assign_self'],
-  supervisor: ['read', 'send', 'note', 'queue', 'assign_self', 'assign_others', 'dashboard'],
+  editor: OPERATIONAL_PERMS,
+  supervisor: [...OPERATIONAL_PERMS, 'dashboard'],
   mailbox_admin: MAILBOX_PERMS,
 };
 export const can = (role: MailboxRole | null, perm: MailboxPerm): boolean =>

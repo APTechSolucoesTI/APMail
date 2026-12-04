@@ -147,7 +147,7 @@ export async function listThreads(
     );
   if (search.text || search.from)
     conditions.push(
-      sql`exists(select 1 from messages sm where sm.thread_id=t.id and sm.tenant_id=${c.tenantId} and sm.deleted_at is null and ${scope('sm.folder_id')} and ${matchesSearch('sm')} ${search.from && folderIds.length ? sql`and sm.folder_id in (${sql.join(folderIds)})` : sql``})`,
+      sql`exists(select 1 from messages sm where sm.thread_id=t.id and sm.tenant_id=${c.tenantId} and sm.deleted_at is null and ${scope('sm.folder_id')} and ${matchesSearch('sm')} ${folderIds.length ? sql`and sm.folder_id in (${sql.join(folderIds)})` : sql``})`,
     );
   const entryId = individualMessages ? sql`m.id` : sql`m.thread_id`;
   const selectedMessage = (alias: string) =>

@@ -13,8 +13,9 @@ it('supervisor opera atendimento e acompanha dashboard sem administrar a caixa',
     'dashboard',
   ] as const)
     expect(can('supervisor', p)).toBe(true);
-  for (const p of ['organize', 'rules', 'move', 'delete', 'cancel_any'] as const)
-    expect(can('supervisor', p)).toBe(false);
+  for (const p of ['organize', 'move', 'delete', 'cancel_any'] as const)
+    expect(can('supervisor', p)).toBe(true);
+  expect(can('supervisor', 'rules')).toBe(false);
 });
 it('mantém a restrição dos operadores como configuração explícita da empresa', () => {
   expect(tenantSettingsSchema.parse({ restrict_operators_to_assigned: true })).toEqual({

@@ -389,6 +389,7 @@ export interface Folders {
   id: Generated<string>;
   imap_path: string;
   initial_uid_end: Int8 | null;
+  highest_modseq: string | null;
   is_local: Generated<boolean>;
   last_uid: Generated<Int8>;
   mailbox_id: string;
@@ -788,6 +789,10 @@ export interface Mailboxes {
    * Controls service queue presentation only; service remains available when hidden.
    */
   queues_enabled: Generated<boolean>;
+  /**
+   * Ticket visibility of mailbox operators: all, own, own_unassigned. Admins/supervisors see all.
+   */
+  operator_visibility: Generated<'all' | 'own' | 'own_unassigned'>;
   receiving_protocol: Generated<'imap' | 'pop3' | 'local'>;
   /**
    * SLA calendar: global = company service hours; user = responsible user hours with company fallback.
@@ -940,6 +945,7 @@ export interface Messages {
   in_reply_to: string | null;
   is_auto_reply: Generated<boolean>;
   is_automated: Generated<boolean>;
+  imap_seen: boolean | null;
   is_flagged: Generated<boolean>;
   is_historical: Generated<boolean>;
   is_mdn: Generated<boolean>;
@@ -959,6 +965,7 @@ export interface Messages {
   retention_imap_folder_id: string | null;
   retention_imap_uid: Int8 | null;
   retention_imap_uidvalidity: Int8 | null;
+  seen_sync_pending_at: Timestamp | null;
   retention_last_error: string | null;
   retention_purge_requested_at: Timestamp | null;
   retention_purge_requested_by: string | null;

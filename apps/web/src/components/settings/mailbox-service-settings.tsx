@@ -48,6 +48,7 @@ export function MailboxServiceSettings({ mailbox }: { mailbox: MailboxConfigurat
           mailbox.queues_enabled,
           mailbox.transport_destination_id,
           mailbox.sla_schedule_mode,
+          mailbox.operator_visibility,
         ])}
         schema={z
           .object({
@@ -58,6 +59,7 @@ export function MailboxServiceSettings({ mailbox }: { mailbox: MailboxConfigurat
             owner_user_id: z.union([z.uuid(), z.literal('')]).transform((value) => value || null),
             queues_enabled: z.boolean(),
             sla_schedule_mode: z.enum(['global', 'user']),
+            operator_visibility: z.enum(['all', 'own', 'own_unassigned']),
           })
           .refine((value) => value.box_type !== 'individual' || !!value.owner_user_id, {
             path: ['owner_user_id'],
@@ -73,6 +75,7 @@ export function MailboxServiceSettings({ mailbox }: { mailbox: MailboxConfigurat
           transport_destination_id: mailbox.transport_destination_id ?? '',
           queues_enabled: mailbox.queues_enabled ?? true,
           sla_schedule_mode: mailbox.sla_schedule_mode ?? 'global',
+          operator_visibility: mailbox.operator_visibility ?? 'all',
         }}
         fields={[
           {
@@ -127,6 +130,18 @@ export function MailboxServiceSettings({ mailbox }: { mailbox: MailboxConfigurat
             label: 'Utilizar filas',
             type: 'checkbox',
             help: 'Exibe as filas, os status e as ações de atendimento nesta caixa.',
+          },
+          {
+            name: 'operator_visibility',
+            label: 'Tickets que os operadores veem',
+            type: 'select',
+            visibleWhen: (values) => values.box_type !== 'transport',
+            options: [
+              { value: 'all', label: 'Todos os tickets da caixa' },
+              { value: 'own', label: 'Somente os seus tickets' },
+              { value: 'own_unassigned', label: 'Os seus tickets e os sem responsável' },
+            ],
+            help: 'Vale para o perfil Operador em listas, busca, contadores, notificações e links diretos. Administradores e supervisores da caixa sempre veem todos. Convites ativos continuam visíveis.',
           },
           {
             name: 'sla_schedule_mode',

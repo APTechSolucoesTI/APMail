@@ -962,7 +962,8 @@ it('mover pasta explicitamente valida hierarquia, escopo e leitura antes de enfi
   expect((await move(source)).statusCode).toBe(409);
   expect((await move(local)).statusCode).toBe(409);
   expect((await move(randomUUID())).statusCode).toBe(404);
-  expect((await move(destination, editor)).statusCode).toBe(403);
+  // Operators may organize, but this one cannot see the destination folder.
+  expect((await move(destination, editor)).statusCode).toBe(404);
   expect((await move(destination, viewer)).statusCode).toBe(403);
   expect((await move(destination, owner, secret)).statusCode).toBe(409);
   await db

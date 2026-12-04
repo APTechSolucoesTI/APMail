@@ -395,9 +395,9 @@ it('respeita caixas, perfis, pastas descendentes e restrição dos operadores', 
   await message(secret, u);
   expect(data(await notify(key.token, u.email))).toMatchObject({ unread: 3, pending: 3 });
   await db
-    .updateTable('tenants')
-    .set({ settings: asJson({ restrict_operators_to_assigned: true }) })
-    .where('id', '=', tenant)
+    .updateTable('mailboxes')
+    .set({ operator_visibility: 'own' })
+    .where('tenant_id', '=', tenant)
     .execute();
   expect(data(await notify(key.token, u.email))).toMatchObject({ unread: 2, pending: 2 });
   await db
@@ -441,9 +441,9 @@ it('respeita caixas, perfis, pastas descendentes e restrição dos operadores', 
     .execute();
   expect((await notify(key.token, u.email)).statusCode).toBe(404);
   await db
-    .updateTable('tenants')
-    .set({ settings: asJson({ restrict_operators_to_assigned: false }) })
-    .where('id', '=', tenant)
+    .updateTable('mailboxes')
+    .set({ operator_visibility: 'all' })
+    .where('tenant_id', '=', tenant)
     .execute();
 });
 

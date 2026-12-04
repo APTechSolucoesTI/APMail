@@ -57,7 +57,7 @@ export function PersonalLabelNavigation({
             <LabelBadge label={l} />
           </span>
           <span
-            className="shrink-0 font-mono text-xs tabular-nums"
+            className="shrink-0 text-xs tabular-nums"
             aria-label={l.thread_count + ' conversas nesta caixa'}
           >
             {l.thread_count ?? 0}

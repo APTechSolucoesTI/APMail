@@ -138,16 +138,14 @@ export async function registerMailArchives(app: FastifyInstance, r: Resources) {
     const p = params.parse(input);
     const role = await requireMailboxPerm(c, r.db, p.id, 'read');
     if (role === 'editor') {
-      const company = await r.db
-        .selectFrom('tenants')
-        .select('settings')
-        .where('id', '=', c.tenantId)
+      // A restricted operator must not reach the whole mailbox through backups.
+      const box = await r.db
+        .selectFrom('mailboxes')
+        .select('operator_visibility')
+        .where('tenant_id', '=', c.tenantId)
+        .where('id', '=', p.id)
         .executeTakeFirstOrThrow();
-      if (
-        (company.settings as { restrict_operators_to_assigned?: boolean })
-          .restrict_operators_to_assigned
-      )
-        throw forbidden();
+      if (box.operator_visibility !== 'all') throw forbidden();
     }
     return { c, ...p };
   };

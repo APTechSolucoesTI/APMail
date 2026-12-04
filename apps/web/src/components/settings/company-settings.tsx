@@ -119,7 +119,6 @@ export function CompanySettings() {
       schema: tenantSettingsSchema
         .pick({
           sla_first_response_minutes: true,
-          restrict_operators_to_assigned: true,
           overdue_queue_label: true,
         })
         .extend({
@@ -134,12 +133,6 @@ export function CompanySettings() {
           label: 'Arquivar concluídos após (dias)',
           type: 'number',
           help: 'Contagem desde o último e-mail recebido. Vale para caixas POP3 e locais da empresa. Use 0 para desativar.',
-        },
-        {
-          name: 'settings.restrict_operators_to_assigned',
-          label: 'Operadores da caixa só podem ver seus tickets',
-          type: 'checkbox',
-          help: 'Vale para todas as caixas da empresa. Ao ativar, operadores veem apenas tickets atribuídos a eles e convites ativos. Desativado, eles veem os tickets permitidos pelo acesso de cada caixa.',
         },
         {
           name: 'settings.sla_first_response_minutes',
@@ -253,7 +246,6 @@ export function CompanySettings() {
                     defaults={{
                       settings: {
                         contact_mode: 'tenant',
-                        restrict_operators_to_assigned: false,
                         overdue_queue_label: '',
                         archive_completed_after_days: 0,
                         default_sync_days: 90,

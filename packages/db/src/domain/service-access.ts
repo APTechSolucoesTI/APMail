@@ -45,10 +45,14 @@ export function operatorThreadPredicate(
   mailboxId: RawBuilder<unknown>,
   includeInvitations = true,
 ) {
-  return sql<boolean>`(not exists(select 1 from mailbox_members operator join tenants company on company.id=operator.tenant_id
+  // Per-mailbox policy (mailboxes.operator_visibility); only the operator role is restricted.
+  return sql<boolean>`(not exists(select 1 from mailbox_members operator
+      join mailboxes policy on policy.id=operator.mailbox_id and policy.tenant_id=operator.tenant_id
     where operator.tenant_id=${tenantId} and operator.user_id=${userId} and operator.mailbox_id=${mailboxId}
-      and operator.role='editor' and coalesce((company.settings->>'restrict_operators_to_assigned')::boolean,false))
-    or exists(select 1 from threads owned where owned.tenant_id=${tenantId} and owned.id=${threadId} and owned.assigned_to=${userId})
+      and operator.role='editor' and policy.operator_visibility<>'all')
+    or exists(select 1 from threads owned join mailboxes policy on policy.id=owned.mailbox_id and policy.tenant_id=owned.tenant_id
+      where owned.tenant_id=${tenantId} and owned.id=${threadId}
+        and (owned.assigned_to=${userId} or (owned.assigned_to is null and policy.operator_visibility='own_unassigned')))
     or ${includeInvitations ? activeInvitationPredicate(tenantId, userId, threadId) : sql<boolean>`false`})`;
 }
 export async function hasConversationInvitation(

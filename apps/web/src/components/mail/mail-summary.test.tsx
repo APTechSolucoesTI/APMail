@@ -29,6 +29,7 @@ vi.mock('@tanstack/react-router', async (original) => ({
 vi.mock('@/lib/auth', () => ({
   useTenantId: () => 'tenant',
   useMailQueues: () => false,
+  useOverdueQueueLabel: () => 'Fora do SLA',
   meQuery: { queryKey: ['me'], queryFn: async () => ({}) },
 }));
 vi.mock('@/lib/api', () => ({ api: vi.fn(async () => []) }));

@@ -1,4 +1,5 @@
 import { MailListPager } from '@/components/mail/mail-list-pager';
+import { MailLocation, folderPath } from '@/components/mail/mail-location';
 import { MailContextMenu } from '@/components/mail/mail-context-menu';
 import { ThreadListItem } from '@/components/mail/thread-list-item';
 import { FolderPasteMenu } from '@/components/mail/folder-paste-menu';
@@ -365,13 +366,9 @@ function MailPage() {
             onChange={(q) =>
               change({
                 q: q || undefined,
-                view: q
-                  ? individualMessages
-                    ? 'folder'
-                    : 'search'
-                  : search.view === 'search'
-                    ? 'folder'
-                    : search.view,
+                // Search stays inside the current folder, queue or label; it never
+                // jumps to a mailbox-wide result list (the header search is global).
+                view: search.view === 'search' ? 'folder' : search.view,
                 page: 1,
               })
             }
@@ -669,7 +666,7 @@ function MailPage() {
             </Link>
           )}
           <h1
-            className="text-base font-bold leading-tight"
+            className="flex min-w-0 items-baseline gap-1.5 text-base font-bold leading-tight"
             title={
               (isDrafts
                 ? 'Rascunhos'
@@ -689,6 +686,35 @@ function MailPage() {
             }
           >
             {box.data.name}
+            <MailLocation
+              path={
+                search.view === 'folder' && folder && search.folderId
+                  ? folderPath(folders.data ?? [], folder.id)
+                  : []
+              }
+              extra={
+                isDrafts
+                  ? 'Rascunhos'
+                  : search.view === 'queue'
+                    ? search.queue === 'overdue'
+                      ? overdueLabel
+                      : QUEUE_LABELS[search.queue ?? 'to_reply']
+                    : search.view === 'label'
+                      ? labels.data?.find((l) => l.id === search.labelId)?.name
+                      : undefined
+              }
+              onOpen={(folderId) =>
+                change({
+                  view: 'folder',
+                  folderId,
+                  queue: undefined,
+                  labelId: undefined,
+                  thread: undefined,
+                  message: undefined,
+                  page: 1,
+                })
+              }
+            />
           </h1>
         </div>
         <div className="flex items-center gap-2">

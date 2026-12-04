@@ -13,6 +13,7 @@ import { sweepCalendarReminders } from '@apmail/db';
 import { Emitter } from '@socket.io/redis-emitter';
 import { handleMailboxConnection } from './handlers/mailbox-connection.js';
 import { handleMailboxSync } from './handlers/mailbox-sync.js';
+import { handlePushSeen } from './imap/seen-sync.js';
 import { handleMailArchive } from './handlers/mail-archive.js';
 import { handlePstExport, cleanupPstExports } from './handlers/pst-export.js';
 import { cleanupMailArchiveFiles } from './handlers/mail-archive-maintenance.js';
@@ -96,6 +97,8 @@ const workers = QUEUE_NAMES.map(
         }
         if (name === 'system-email') return sendSystemEmail(job.name, job.data);
         if (name === 'mailbox-connection') return handleMailboxConnection(r, job.data.mailbox_id);
+        if (name === 'mailbox-sync' && job.name === 'push-seen')
+          return handlePushSeen(r, job.data.mailbox_id, job.id!);
         if (name === 'mailbox-sync') return handleMailboxSync(r, job.data.mailbox_id, job.id!);
         if (name === 'mail-archive')
           return job.data.export_id
