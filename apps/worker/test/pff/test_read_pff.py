@@ -285,5 +285,51 @@ class MimeReconstructionTests(unittest.TestCase):
         self.assertNotIn('\ufffd', html)
 
 
+class ResumableScanTests(unittest.TestCase):
+    def run_walk(self, folder, scan):
+        output = []
+        with patch.object(reader, "print", side_effect=lambda value, **_: output.append(json.loads(value)), create=True):
+            reader.walk(folder, [], scan=scan)
+        return output
+
+    def inbox(self, messages):
+        def get(index):
+            value = messages[index]
+            if isinstance(value, Exception):
+                raise value
+            return value
+        return SimpleNamespace(name="Inbox", number_of_sub_messages=len(messages),
+                               get_sub_message=get, number_of_sub_folders=0)
+
+    def test_count_mode_measures_without_converting(self):
+        with patch.object(reader, "convert", side_effect=AssertionError("converted")):
+            output = self.run_walk(self.inbox([item([]), item([]), item([])]), reader.Scan("count"))
+        self.assertEqual(output[-1], {"folder": "Inbox", "kind": "count", "messages": 3, "bytes": 0})
+
+    def test_skip_resumes_at_the_checkpoint_position(self):
+        output = self.run_walk(self.inbox([item([]), item([]), item([])]), reader.Scan("convert", 2))
+        self.assertEqual(len([o for o in output if "mime" in o]), 1)
+
+    def test_unreadable_and_failing_messages_are_isolated_and_keep_positions(self):
+        bad = item([])
+        bad.subject = "Quebrada"
+        messages = [item([]), OSError("bad block"), bad, item([])]
+        real = reader.convert
+
+        def convert(value, *rest):
+            if value is bad:
+                raise ValueError("x")
+            return real(value, *rest)
+        with patch.object(reader, "convert", side_effect=convert):
+            output = self.run_walk(self.inbox(messages), reader.Scan())
+        self.assertEqual([o.get("kind") or "mime" for o in output[1:]], ["mime", "error", "error", "mime"])
+        self.assertEqual(output[2]["reason"], "unreadable")
+        self.assertEqual(output[3], {"folder": "Inbox", "kind": "error",
+                                     "reason": "conversion_failed:ValueError", "subject": "Quebrada"})
+        # Resuming after the two failures converts only the last message.
+        resumed = self.run_walk(self.inbox(messages), reader.Scan("convert", 3))
+        self.assertEqual([o.get("kind") or "mime" for o in resumed[1:]], ["mime"])
+
+
 if __name__ == "__main__":
     unittest.main()

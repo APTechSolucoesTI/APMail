@@ -20,12 +20,12 @@ import { buildApp } from '../../../api/src/app.js';
 import { envSchema as apiEnv } from '../../../api/src/env.js';
 import { envSchema as workerEnv } from '../../src/env.js';
 import { hashToken } from '../../../api/src/plugins/auth.js';
-import { handleMailArchive } from '../../src/handlers/mail-archive.js';
+import { handleMailArchive, stopArchiveImports } from '../../src/handlers/mail-archive.js';
 import { handlePstExport, cleanupPstExports } from '../../src/handlers/pst-export.js';
 import * as ingestion from '../../src/imap/ingest-message.js';
 import { purgeMailboxes } from '../../src/handlers/mailbox-purge.js';
 import { cleanupMailArchiveFiles } from '../../src/handlers/mail-archive-maintenance.js';
-import { readMailArchive } from '../../src/archives/read-mail-archive.js';
+import { readMailArchive, type ArchiveMessage } from '../../src/archives/read-mail-archive.js';
 import { toMbox } from '../../../api/src/modules/mail-archive-exports.js';
 import { createServer } from 'node:net';
 import { ZipFile } from 'yazl';
@@ -74,7 +74,30 @@ const r: WorkerResources = {
 };
 const cookies = new Map<string, string>();
 let box: string;
-const call = (
+const call = async (
+  method: 'GET' | 'POST' | 'PATCH' | 'DELETE',
+  path: string,
+  body?: unknown,
+  user = owner,
+) => {
+  const response = await request(method, path, body, user);
+  // Mailbox access is explicit: tenant admins see a box only as mailbox members.
+  if (method === 'POST' && path === '/mailboxes' && response.statusCode === 201) {
+    const company = user === foreignOwner ? foreignTenant : tenant;
+    await db
+      .insertInto('mailbox_members')
+      .values({
+        tenant_id: company,
+        mailbox_id: response.json().id,
+        user_id: user,
+        role: 'mailbox_admin',
+      })
+      .onConflict((oc) => oc.doNothing())
+      .execute();
+  }
+  return response;
+};
+const request = (
   method: 'GET' | 'POST' | 'PATCH' | 'DELETE',
   path: string,
   body?: unknown,
@@ -128,12 +151,20 @@ async function verifyFixtureFiles(target: string) {
       .execute();
   }
 }
+async function ensureOwnerMember(target: string) {
+  await db
+    .insertInto('mailbox_members')
+    .values({ tenant_id: tenant, mailbox_id: target, user_id: owner, role: 'mailbox_admin' })
+    .onConflict((oc) => oc.doNothing())
+    .execute();
+}
 async function upload(
   raw: Buffer,
   filename = 'qa.eml',
   target = box,
   folderOrder: 'original' | 'alphabetical' = 'original',
 ) {
+  await ensureOwnerMember(target);
   const created = await call('POST', '/mailboxes/' + target + '/archive-imports', {
     filename,
     size_bytes: raw.length,
@@ -190,11 +221,19 @@ it('persists archive order through upload and retry, appends only new folders in
     expect(await state(id)).toMatchObject({ folder_order: folderOrder, mark_read: true });
     const fail = vi
       .spyOn(ingestion, 'ingestMessage')
-      .mockRejectedValueOnce(new Error('QA checkpoint interruption'));
+      .mockRejectedValueOnce(
+        Object.assign(new Error('QA checkpoint interruption'), { code: 'EIO' }),
+      );
     await handleMailArchive(r, id, 'archive-order-interrupted-' + folderOrder);
     fail.mockRestore();
     const checkpoint = await state(id);
-    expect(checkpoint).toMatchObject({ state: 'failed', folder_order: folderOrder });
+    // Systemic failure: automatic retry scheduled, checkpoint kept.
+    expect(checkpoint).toMatchObject({
+      state: 'queued',
+      folder_order: folderOrder,
+      retry_count: 1,
+    });
+    expect(checkpoint.next_retry_at).not.toBeNull();
     expect(checkpoint.analyzed_at).not.toBeNull();
     expect(
       (await call('POST', `/mailboxes/${mailbox.id}/archive-imports/${id}/resume`)).statusCode,
@@ -244,17 +283,15 @@ it('marks new imported threads read only for authorized existing users, preserve
     .selectAll()
     .where('mailbox_id', '=', mailbox.id)
     .executeTakeFirstOrThrow();
-  const states = await db
-    .selectFrom('thread_user_state')
-    .selectAll()
-    .where('thread_id', '=', message.thread_id)
-    .execute();
-  expect(states.map((s) => s.user_id).sort()).toEqual([owner, member].sort());
-  expect(
-    states.every(
-      (s) => new Date(s.last_read_at!).getTime() === new Date(message.message_at).getTime(),
-    ),
-  ).toBe(true);
+  // The read marker is shared by the whole mailbox (threads.last_read_at).
+  const readAt = async (thread: string) =>
+    await db
+      .selectFrom('threads')
+      .select(['last_read_at', 'last_inbound_at'])
+      .where('id', '=', thread)
+      .executeTakeFirstOrThrow();
+  const imported = await readAt(message.thread_id);
+  expect(new Date(imported.last_read_at!).getTime()).toBe(new Date(message.message_at).getTime());
   const folder = await db
     .selectFrom('folders')
     .selectAll()
@@ -273,13 +310,9 @@ it('marks new imported threads read only for authorized existing users, preserve
     { seq: 2, uid: 2, source: reply, size: reply.length, flags: new Set() },
     { kind: 'pop3', key: 'future-live', historical: false },
   );
-  const thread = await db
-    .selectFrom('threads')
-    .selectAll()
-    .where('id', '=', message.thread_id)
-    .executeTakeFirstOrThrow();
-  expect(new Date(thread.last_inbound_at!).getTime()).toBeGreaterThan(
-    new Date(states[0]!.last_read_at!).getTime(),
+  const live = await readAt(message.thread_id);
+  expect(new Date(live.last_inbound_at!).getTime()).toBeGreaterThan(
+    new Date(live.last_read_at!).getTime(),
   );
   const importedReply = Buffer.from(
     mime('import-later')
@@ -289,41 +322,19 @@ it('marks new imported threads read only for authorized existing users, preserve
   );
   const next = await upload(importedReply, 'later.eml', mailbox.id);
   await handleMailArchive(r, next, 'archive-read-preserve');
-  expect(
-    await db
-      .selectFrom('thread_user_state')
-      .select(['user_id', 'last_read_at'])
-      .where('thread_id', '=', message.thread_id)
-      .orderBy('user_id')
-      .execute(),
-  ).toEqual(
-    states
-      .map((s) => ({ user_id: s.user_id, last_read_at: s.last_read_at }))
-      .sort((a, b) => a.user_id.localeCompare(b.user_id)),
-  );
-  await db
-    .updateTable('mailbox_members')
-    .set({ restrict_to_folders: true })
-    .where('mailbox_id', '=', mailbox.id)
-    .where('user_id', '=', member)
-    .execute();
+  // An imported message never hides live mail that is still unread.
+  expect((await readAt(message.thread_id)).last_read_at).toEqual(live.last_read_at);
   const restricted = await upload(mime('import-restricted'), 'restricted.eml', mailbox.id);
   await handleMailArchive(r, restricted, 'archive-restricted-read');
   const restrictedMessage = await db
     .selectFrom('messages')
-    .select('thread_id')
+    .select(['thread_id', 'message_at'])
     .where('mailbox_id', '=', mailbox.id)
     .where('message_id_header', '=', '<import-restricted@qa.example>')
     .executeTakeFirstOrThrow();
-  expect(
-    (
-      await db
-        .selectFrom('thread_user_state')
-        .select('user_id')
-        .where('thread_id', '=', restrictedMessage.thread_id)
-        .execute()
-    ).map((s) => s.user_id),
-  ).toEqual([owner]);
+  expect(new Date((await readAt(restrictedMessage.thread_id)).last_read_at!).getTime()).toBe(
+    new Date(restrictedMessage.message_at).getTime(),
+  );
 }, 30000);
 async function state(id: string) {
   return db
@@ -529,7 +540,9 @@ it.skipIf(!process.env.PST_EXPORT_DLL_TEST)(
     expect(read).toHaveLength(2);
     expect(read.some((item) => item.folder.includes('Projetos/Contratos'))).toBe(true);
     const { simpleParser } = await import('mailparser');
-    const recovered = await Promise.all(read.map((item) => simpleParser(item.raw)));
+    const recovered = await Promise.all(
+      read.map((item) => simpleParser((item as ArchiveMessage).raw)),
+    );
     const message = recovered.find((m) => m.subject === 'Contrato ação — PST');
     expect(message).toBeDefined();
     expect(message?.text).toContain('depois do corpo PST');
@@ -722,7 +735,7 @@ it('imports MIME with exact raw backup, charges ownership and skips repeated ema
   ))
     extracted.push(item);
   expect(extracted).toHaveLength(1);
-  expect(extracted[0]!.raw.equals(raw)).toBe(true);
+  expect((extracted[0] as ArchiveMessage).raw.equals(raw)).toBe(true);
   await r.storage.removeFile(`mail-imports/${tenant}/${box}/qa-export.zip`);
 }, 30000);
 it('preserves per-message checkpoint at quota and resumes without duplicating the committed message', async () => {
@@ -834,13 +847,14 @@ it('retains the checkpoint and original file across repeated failures and resume
   const id = await upload(raw, 'recover.mbox');
   const original = ingestion.ingestMessage;
   const fault = vi.spyOn(ingestion, 'ingestMessage').mockImplementation(async (...args) => {
-    if (args[3].seq === 2) throw new Error('Falha temporária de armazenamento');
+    if (args[3].seq === 2)
+      throw Object.assign(new Error('Falha temporária de armazenamento'), { code: 'ENOSPC' });
     return original(...args);
   });
   try {
     await handleMailArchive(r, id, 'failure-first-run');
     const checkpoint = await state(id);
-    expect(checkpoint).toMatchObject({ state: 'failed', cursor: 1, imported: 1 });
+    expect(checkpoint).toMatchObject({ state: 'queued', cursor: 1, imported: 1, retry_count: 1 });
     await cleanupMailArchiveFiles(r);
     expect(await readFile(join(dir, checkpoint.storage_path!))).toEqual(raw);
     const queueFailure = vi
@@ -863,7 +877,13 @@ it('retains the checkpoint and original file across repeated failures and resume
       200,
     );
     await handleMailArchive(r, id, 'failure-again');
-    expect(await state(id)).toMatchObject({ state: 'failed', cursor: 1, imported: 1 });
+    // Resume reset the retry budget; the same failure schedules a new automatic attempt.
+    expect(await state(id)).toMatchObject({
+      state: 'queued',
+      cursor: 1,
+      imported: 1,
+      retry_count: 1,
+    });
     fault.mockRestore();
     expect((await call('POST', `/mailboxes/${box}/archive-imports/${id}/resume`)).statusCode).toBe(
       200,
@@ -1277,6 +1297,7 @@ it('receives POP3 continuously, keeps server messages and resumes quota by UIDL 
         )
       ).rows[0]?.sync_checkpoint,
     ).toBeNull();
+    await ensureOwnerMember(popBox.id);
     expect((await call('GET', `/mailboxes/${popBox.id}/storage`)).json().provider_status).toBe(
       'not_applicable',
     );
@@ -1870,4 +1891,143 @@ it('removes tenant access without deleting the user, private contacts or authors
         .executeTakeFirstOrThrow()
     ).current_tenant_id,
   ).toBeNull();
+}, 30000);
+
+it('isolates a message that cannot be stored, records it and imports the rest', async () => {
+  const raw = Buffer.concat(
+    ['iso-1', 'iso-2', 'iso-3'].map((id) => toMbox(mime(id), new Date(), 'a@example.com')),
+  );
+  const id = await upload(raw, 'isolated.mbox');
+  const original = ingestion.ingestMessage;
+  const fault = vi.spyOn(ingestion, 'ingestMessage').mockImplementation(async (...args) => {
+    if (args[3].seq === 2) throw new Error('Cabeçalho corrompido');
+    return original(...args);
+  });
+  try {
+    await handleMailArchive(r, id, 'isolated-run');
+  } finally {
+    fault.mockRestore();
+  }
+  const done = await state(id);
+  expect(done).toMatchObject({ state: 'completed', cursor: 3, imported: 2, failed: 1 });
+  expect(done.completed_at).not.toBeNull();
+  // Integrity note: nothing is lost silently.
+  expect(done.last_error).toContain('1');
+  const errors = await call('GET', `/mailboxes/${box}/archive-imports/${id}/errors`);
+  expect(errors.statusCode).toBe(200);
+  expect(errors.json()).toMatchObject([
+    { item_index: 2, subject: 'Backup iso-2', reason: 'Cabeçalho corrompido' },
+  ]);
+  const overview = await call('GET', '/archive-imports');
+  expect(overview.statusCode).toBe(200);
+  expect(overview.json().find((t: { id: string }) => t.id === id)).toMatchObject({
+    mailbox_id: box,
+    failed: 1,
+    imported: 2,
+  });
+}, 30000);
+
+it('requeues on worker shutdown and resumes from the checkpoint without duplicates', async () => {
+  const ids = ['stop-1', 'stop-2', 'stop-3', 'stop-4'];
+  const raw = Buffer.concat(ids.map((id) => toMbox(mime(id), new Date(), 'a@example.com')));
+  const id = await upload(raw, 'shutdown.mbox');
+  const original = ingestion.ingestMessage;
+  const spy = vi.spyOn(ingestion, 'ingestMessage').mockImplementation(async (...args) => {
+    const result = await original(...args);
+    if (args[3].seq === 2) stopArchiveImports(); // SIGTERM while importing
+    return result;
+  });
+  try {
+    await handleMailArchive(r, id, 'shutdown-run');
+  } finally {
+    stopArchiveImports(false);
+    spy.mockRestore();
+  }
+  const paused = await state(id);
+  expect(paused).toMatchObject({ state: 'queued', cursor: 2, imported: 2 });
+  expect(paused.next_retry_at).toBeNull();
+  await handleMailArchive(r, id, 'shutdown-resume');
+  expect(await state(id)).toMatchObject({ state: 'completed', cursor: 4, imported: 4, failed: 0 });
+  const stored = await db
+    .selectFrom('messages')
+    .select('message_id_header')
+    .where('mailbox_id', '=', box)
+    .where(
+      'message_id_header',
+      'in',
+      ids.map((v) => `<${v}@qa.example>`),
+    )
+    .execute();
+  expect(stored).toHaveLength(4);
+}, 30000);
+
+it('stops retrying after the last automatic attempt and waits for a manual resume', async () => {
+  const raw = toMbox(mime('exhausted'), new Date(), 'a@example.com');
+  const id = await upload(raw, 'exhausted.mbox');
+  await db
+    .updateTable('mail_archive_imports')
+    .set({ retry_count: 8 })
+    .where('id', '=', id)
+    .execute();
+  const fault = vi
+    .spyOn(ingestion, 'ingestMessage')
+    .mockRejectedValue(Object.assign(new Error('Disco indisponível'), { code: 'EIO' }));
+  try {
+    await handleMailArchive(r, id, 'exhausted-run');
+  } finally {
+    fault.mockRestore();
+  }
+  const failed = await state(id);
+  expect(failed).toMatchObject({ state: 'failed', cursor: 0, imported: 0 });
+  expect(failed.next_retry_at).toBeNull();
+  expect((await call('POST', `/mailboxes/${box}/archive-imports/${id}/resume`)).statusCode).toBe(
+    200,
+  );
+  expect(await state(id)).toMatchObject({ state: 'queued', retry_count: 0 });
+  await handleMailArchive(r, id, 'exhausted-resumed');
+  expect(await state(id)).toMatchObject({ state: 'completed', imported: 1 });
+}, 30000);
+
+it('POP3 does not duplicate a message the backup import already brought in', async () => {
+  const raw = mime('pop-overlap');
+  const id = await upload(toMbox(raw, new Date(), 'sender@example.com'), 'overlap.mbox');
+  await handleMailArchive(r, id, 'overlap-import');
+  const imported = await db
+    .selectFrom('messages')
+    .select(['thread_id', 'folder_id'])
+    .where('mailbox_id', '=', box)
+    .where('message_id_header', '=', '<pop-overlap@qa.example>')
+    .executeTakeFirstOrThrow();
+  const mailbox = await db
+    .selectFrom('mailboxes')
+    .selectAll()
+    .where('id', '=', box)
+    .executeTakeFirstOrThrow();
+  const folder = await db
+    .selectFrom('folders')
+    .selectAll()
+    .where('id', '=', imported.folder_id)
+    .executeTakeFirstOrThrow();
+  const receipts: boolean[] = [];
+  const thread = await ingestion.ingestMessage(
+    r,
+    mailbox,
+    folder,
+    { seq: 1, uid: 1, source: raw, size: raw.length, flags: new Set() } as never,
+    {
+      kind: 'pop3',
+      key: 'pop-uid-overlap',
+      historical: false,
+      persisted: async (_tx, created) => void receipts.push(created),
+    },
+  );
+  expect(thread).toBe(imported.thread_id);
+  expect(receipts).toEqual([false]);
+  const copies = await db
+    .selectFrom('messages')
+    .select('id')
+    .where('mailbox_id', '=', box)
+    .where('message_id_header', '=', '<pop-overlap@qa.example>')
+    .execute();
+  expect(copies).toHaveLength(1);
 }, 30000);

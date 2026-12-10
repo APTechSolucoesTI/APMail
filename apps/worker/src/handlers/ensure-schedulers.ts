@@ -48,11 +48,14 @@ export async function ensureSchedulers(r: WorkerResources) {
       {},
       { jobId: 'mailbox-purge-recover', removeOnComplete: true, removeOnFail: true },
     );
+  // Imports whose job was lost (Redis flush, worker crash). A scheduled automatic retry
+  // waits for its time; a running import keeps a run lease, so duplicates leave at once.
   const pendingArchives = await r.db
     .selectFrom('mail_archive_imports')
     .select('id')
     .where('state', 'in', ['queued', 'running'])
     .where('updated_at', '<', new Date(Date.now() - 300000))
+    .where((eb) => eb.or([eb('next_retry_at', 'is', null), eb('next_retry_at', '<=', new Date())]))
     .execute();
   for (const task of pendingArchives)
     await r.queues['mail-archive'].add(

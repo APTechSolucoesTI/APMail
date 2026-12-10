@@ -702,14 +702,26 @@ export interface MailArchiveExports {
   warnings: Generated<number>;
 }
 
+export interface MailArchiveImportErrors {
+  created_at: Generated<Timestamp>;
+  folder: Generated<string>;
+  import_id: string;
+  item_index: number;
+  reason: string;
+  subject: Generated<string>;
+  tenant_id: string;
+}
+
 export interface MailArchiveImports {
   added_storage_bytes: Generated<Int8>;
   analyzed_at: Timestamp | null;
   analyzed_messages: Generated<number>;
+  completed_at: Timestamp | null;
   created_at: Generated<Timestamp>;
   created_by: string;
   cursor: Generated<number>;
   expanded_bytes: Generated<Int8>;
+  failed: Generated<number>;
   filename: string;
   folder_manifest: Json | null;
   folder_order: Generated<string>;
@@ -719,7 +731,12 @@ export interface MailArchiveImports {
   last_error: string | null;
   mailbox_id: string;
   mark_read: Generated<boolean>;
+  next_retry_at: Timestamp | null;
   processed_bytes: Generated<Int8>;
+  processing_started_at: Timestamp | null;
+  retry_count: Generated<number>;
+  session_start_cursor: Generated<number>;
+  session_started_at: Timestamp | null;
   size_bytes: Int8;
   skipped: Generated<number>;
   state: Generated<string>;
@@ -728,6 +745,7 @@ export interface MailArchiveImports {
   tenant_id: string;
   updated_at: Generated<Timestamp>;
   upload_fingerprint: string | null;
+  uploaded_at: Timestamp | null;
   uploaded_bytes: Generated<Int8>;
 }
 
@@ -1243,6 +1261,12 @@ export interface StorageOperations {
   storage_key: string;
 }
 
+export interface StorageQuotaCounters {
+  bytes: Generated<Int8>;
+  mailbox_key: string;
+  tenant_id: string;
+}
+
 export interface StorageQuotaFiles {
   bytes: Int8 | null;
   mailbox_id: string | null;
@@ -1593,6 +1617,7 @@ export interface DB {
   mail_actions: MailActions;
   mail_archive_export_files: MailArchiveExportFiles;
   mail_archive_exports: MailArchiveExports;
+  mail_archive_import_errors: MailArchiveImportErrors;
   mail_archive_imports: MailArchiveImports;
   mail_auto_reply_state: MailAutoReplyState;
   mail_navigation_preferences: MailNavigationPreferences;
@@ -1628,6 +1653,7 @@ export interface DB {
   storage_logical_payloads: StorageLogicalPayloads;
   storage_logical_rows_v3: StorageLogicalRowsV3;
   storage_operations: StorageOperations;
+  storage_quota_counters: StorageQuotaCounters;
   storage_quota_files: StorageQuotaFiles;
   storage_scan_runs: StorageScanRuns;
   storage_usage_snapshots: StorageUsageSnapshots;

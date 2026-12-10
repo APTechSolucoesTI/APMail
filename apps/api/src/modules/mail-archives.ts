@@ -45,6 +45,14 @@ const taskColumns = [
   'cursor',
   'imported',
   'skipped',
+  'failed',
+  'retry_count',
+  'next_retry_at',
+  'uploaded_at',
+  'processing_started_at',
+  'session_started_at',
+  'session_start_cursor',
+  'completed_at',
   'last_error',
   'created_at',
   'updated_at',
@@ -158,6 +166,8 @@ export async function registerMailArchives(app: FastifyInstance, r: Resources) {
           jobId: toBullJobId('archive:' + id + ':' + randomUUID()),
           attempts: 3,
           backoff: { type: 'exponential', delay: 10000 },
+          removeOnComplete: true,
+          removeOnFail: true,
         },
       )
       .catch(() =>
@@ -228,6 +238,64 @@ export async function registerMailArchives(app: FastifyInstance, r: Resources) {
     });
     return reply.code(201).send(task);
   });
+  app.get('/api/mailboxes/:id/archive-imports/:taskId/errors', async (req) => {
+    const { c, id, taskId } = await authorize(req.ctx, req.params);
+    const task = await r.db
+      .selectFrom('mail_archive_imports')
+      .select('id')
+      .where('id', '=', taskId!)
+      .where('tenant_id', '=', c.tenantId)
+      .where('mailbox_id', '=', id)
+      .executeTakeFirst();
+    if (!task) throw notFound();
+    return r.db
+      .selectFrom('mail_archive_import_errors')
+      .select(['item_index', 'folder', 'subject', 'reason', 'created_at'])
+      .where('import_id', '=', task.id)
+      .where('tenant_id', '=', c.tenantId)
+      .orderBy('item_index')
+      .limit(2000)
+      .execute();
+  });
+  // Every import of the company the user may follow: active ones plus the last 7 days.
+  app.get('/api/archive-imports', async (req) => {
+    const c = requireTenantAdmin(req.ctx, 'archives');
+    const since = new Date(Date.now() - 7 * 86400000);
+    return (
+      r.db
+        .selectFrom('mail_archive_imports as i')
+        .innerJoin('mailboxes as b', (join) =>
+          join.onRef('b.id', '=', 'i.mailbox_id').onRef('b.tenant_id', '=', 'i.tenant_id'),
+        )
+        .innerJoin('mailbox_members as m', (join) =>
+          join
+            .onRef('m.mailbox_id', '=', 'b.id')
+            .onRef('m.tenant_id', '=', 'b.tenant_id')
+            .on('m.user_id', '=', c.userId),
+        )
+        .select(taskColumns.map((column) => `i.${column}` as const))
+        .select([
+          'b.id as mailbox_id',
+          'b.name as mailbox_name',
+          'b.email_address as mailbox_email',
+        ])
+        .where('i.tenant_id', '=', c.tenantId)
+        .where('b.deleted_at', 'is', null)
+        // Same rule as the mailbox panel: restricted operators do not see whole-box backups.
+        .where((eb) =>
+          eb.or([eb('m.role', '!=', 'editor'), eb('b.operator_visibility', '=', 'all')]),
+        )
+        .where((eb) =>
+          eb.or([
+            eb('i.state', 'not in', ['completed', 'cancelled']),
+            eb('i.updated_at', '>=', since),
+          ]),
+        )
+        .orderBy('i.created_at', 'desc')
+        .limit(200)
+        .execute()
+    );
+  });
   app.get('/api/mailboxes/:id/archive-imports/:taskId/upload', async (req) => {
     const { c, id, taskId } = await authorize(req.ctx, req.params);
     const task = await r.db
@@ -268,7 +336,7 @@ export async function registerMailArchives(app: FastifyInstance, r: Resources) {
             throw new ApiError(
               413,
               'archive_chunk_too_large',
-              'O bloco excede 4 MiB. Atualize a página e retome o envio.',
+              'O bloco excede 16 MiB. Atualize a página e retome o envio.',
             );
           chunks.push(chunk);
         }
@@ -359,6 +427,7 @@ export async function registerMailArchives(app: FastifyInstance, r: Resources) {
               storage_path: key,
               uploaded_bytes: offset + bytes,
               state: complete ? 'queued' : 'uploading',
+              ...(complete ? { uploaded_at: new Date() } : {}),
               last_error: null,
               updated_at: new Date(),
             })
@@ -449,6 +518,7 @@ export async function registerMailArchives(app: FastifyInstance, r: Resources) {
                 storage_path: key,
                 uploaded_bytes: size,
                 state: 'queued',
+                uploaded_at: new Date(),
                 updated_at: new Date(),
               })
               .where('id', '=', row.id)
@@ -486,11 +556,23 @@ export async function registerMailArchives(app: FastifyInstance, r: Resources) {
     const resumedAt = new Date();
     const task = await r.db
       .updateTable('mail_archive_imports')
-      .set({ state: 'queued', last_error: null, updated_at: resumedAt })
+      .set({
+        state: 'queued',
+        last_error: null,
+        retry_count: 0,
+        next_retry_at: null,
+        updated_at: resumedAt,
+      })
       .where('id', '=', taskId!)
       .where('tenant_id', '=', c.tenantId)
       .where('mailbox_id', '=', id)
-      .where('state', 'in', ['paused', 'failed'])
+      // Paused/failed, or waiting for an automatic retry ("tentar agora").
+      .where((eb) =>
+        eb.or([
+          eb('state', 'in', ['paused', 'failed']),
+          eb.and([eb('state', '=', 'queued'), eb('next_retry_at', 'is not', null)]),
+        ]),
+      )
       .where('storage_path', 'is not', null)
       .whereRef('uploaded_bytes', '=', 'size_bytes')
       .returning('id')
@@ -500,7 +582,13 @@ export async function registerMailArchives(app: FastifyInstance, r: Resources) {
       await r.queues['mail-archive'].add(
         'import',
         { import_id: task.id },
-        { attempts: 3, backoff: { type: 'exponential', delay: 10000 } },
+        {
+          jobId: toBullJobId('archive:' + task.id + ':resume:' + randomUUID()),
+          attempts: 3,
+          backoff: { type: 'exponential', delay: 10000 },
+          removeOnComplete: true,
+          removeOnFail: true,
+        },
       );
     } catch {
       await r.db

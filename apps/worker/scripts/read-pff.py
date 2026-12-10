@@ -271,28 +271,124 @@ def convert(item, recipient_reader=None):
         raise ValueError("message_too_large")
     return raw
 
-def walk(folder, path, depth=0, recipient_reader=None, preserve_enumeration=False):
+class Scan:
+    """Traversal state shared by every folder of one archive run.
+
+    Every mail item, including an unreadable one, takes the next position. The order is
+    deterministic, so the position is the resume checkpoint: ``skip`` items are classified
+    without being converted, ``count`` only measures (analysis), and one failing message is
+    reported as an error envelope instead of aborting the whole archive.
+    """
+    def __init__(self, mode="convert", skip=0):
+        self.mode, self.skip, self.position = mode, skip, 0
+
+
+MESSAGE_KIND_PROPERTIES = {0x001A, 0x0E08}
+
+
+def error_reason(error):
+    """Short, content-free reason for the import error list."""
+    message = str(error)
+    if message in ("message_too_large", "attachment_too_large"):
+        return message
+    if isinstance(error, (IOError, OSError)):
+        return "unreadable"
+    return "conversion_failed:" + type(error).__name__
+
+
+def item_subject(item):
+    try:
+        subject = text(safe_get(item, "subject") or "")
+    except Exception:
+        subject = ""
+    return " ".join(subject.splitlines())[:300]
+
+
+def emit(value):
+    print(json.dumps(value), flush=True)
+
+
+def walk(folder, path, depth=0, recipient_reader=None, preserve_enumeration=False, scan=None):
+    scan = scan or Scan()
     if depth > 100:
         raise ValueError("folder_depth")
     name = text(safe_get(folder, "name")) or "Importados"
     current = "/".join(path + [name])
     # Folder envelopes preserve empty siblings and their order independently of mail.
-    print(json.dumps({"folder": current, "kind": "folder"}), flush=True)
-    for index in range(folder.number_of_sub_messages):
-        item = folder.get_sub_message(index)
-        kind = str(record_properties(item, {0x001A}).get(0x001A, "IPM.Note")).lower()
-        if not kind.startswith(("ipm.note", "report.ipm.note")):
+    emit({"folder": current, "kind": "folder"})
+    counted = measured = 0
+    try:
+        total = folder.number_of_sub_messages
+    except Exception as error:
+        total = 0
+        emit({"folder": current, "kind": "error", "scope": "folder", "reason": error_reason(error)})
+    for index in range(total):
+        try:
+            item = folder.get_sub_message(index)
+            properties = record_properties(item, MESSAGE_KIND_PROPERTIES)
+        except Exception as error:
+            # Unreadable entry: it still takes a position so later checkpoints stay aligned.
+            item, properties = None, None
+            failure = error
+        if properties is not None:
+            kind = str(properties.get(0x001A, "IPM.Note")).lower()
+            if not kind.startswith(("ipm.note", "report.ipm.note")):
+                continue
+        scan.position += 1
+        if scan.mode == "count":
+            counted += 1
+            size = properties.get(0x0E08) if properties else None
+            measured += size if isinstance(size, int) and size > 0 else 0
             continue
-        raw = convert(item, recipient_reader) if recipient_reader else convert(item)
-        print(json.dumps({"folder": current, "mime": base64.b64encode(raw).decode("ascii")}), flush=True)
-    children = [folder.get_sub_folder(index) for index in range(folder.number_of_sub_folders)]
-    positions = [record_properties(child, {0x3020}).get(0x3020) for child in children]
+        if scan.position <= scan.skip:
+            if scan.position % 2000 == 0:
+                emit({"kind": "skip", "position": scan.position})
+            continue
+        if item is None:
+            emit({"folder": current, "kind": "error", "reason": error_reason(failure), "subject": ""})
+            continue
+        try:
+            raw = convert(item, recipient_reader) if recipient_reader else convert(item)
+        except Exception as error:
+            emit({"folder": current, "kind": "error", "reason": error_reason(error),
+                  "subject": item_subject(item)})
+            continue
+        emit({"folder": current, "mime": base64.b64encode(raw).decode("ascii")})
+    if scan.mode == "count":
+        emit({"folder": current, "kind": "count", "messages": counted, "bytes": measured})
+    children = []
+    try:
+        count = folder.number_of_sub_folders
+    except Exception as error:
+        count = 0
+        emit({"folder": current, "kind": "error", "scope": "folder", "reason": error_reason(error)})
+    for index in range(count):
+        try:
+            children.append(folder.get_sub_folder(index))
+        except Exception as error:
+            emit({"folder": current, "kind": "error", "scope": "folder", "reason": error_reason(error)})
+    positions = []
+    for child in children:
+        try:
+            positions.append(record_properties(child, {0x3020}).get(0x3020))
+        except Exception:
+            positions.append(None)
     # PR_SORT_POSITION is binary, not an integer. Missing keys compare as empty;
     # ties retain the provider's original hierarchy order (stable sort).
     if not preserve_enumeration and any(position is not None for position in positions):
         children = [child for _, child in sorted(zip(positions, children), key=lambda row: row[0] or b'')]
     for child in children:
-        walk(child, path + [name], depth + 1, recipient_reader, preserve_enumeration)
+        walk(child, path + [name], depth + 1, recipient_reader, preserve_enumeration, scan)
+
+
+def options(arguments):
+    mode, skip = "convert", 0
+    for argument in arguments:
+        if argument == "--count":
+            mode = "count"
+        elif argument.startswith("--skip="):
+            skip = max(0, int(argument.split("=", 1)[1]))
+    return Scan(mode, skip)
 
 if __name__ == "__main__":
     archive = pypff.file()
@@ -302,7 +398,8 @@ if __name__ == "__main__":
         root = archive.get_root_folder()
         if root is None:
             raise ValueError("missing_root")
-        walk(root, [], recipient_reader=recipients.rows, preserve_enumeration='--preserve-enumeration' in sys.argv[2:])
+        walk(root, [], recipient_reader=recipients.rows,
+             preserve_enumeration='--preserve-enumeration' in sys.argv[2:], scan=options(sys.argv[2:]))
     finally:
         archive.close()
         recipients.close()

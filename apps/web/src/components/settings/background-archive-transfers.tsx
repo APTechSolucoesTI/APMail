@@ -2,6 +2,7 @@ import { Link } from '@tanstack/react-router';
 import { Upload } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { interruptArchiveTransfer, useArchiveTransfers } from '@/lib/mail-archive-transfers';
+import { formatDuration, formatRate } from '@/lib/mail-archive-progress';
 
 export function BackgroundArchiveTransfers({
   userId,
@@ -26,7 +27,7 @@ export function BackgroundArchiveTransfers({
             <p className="break-all text-sm font-semibold">{t.filename}</p>
             <p className="text-xs text-muted-foreground" role="status">
               {t.status === 'sending'
-                ? `Envio em segundo plano: ${t.progress}%. Você pode fechar o painel; mantenha o APMail aberto até concluir o envio.`
+                ? `Envio em segundo plano: ${t.progress}%${t.speed > 0 ? ` · ${formatRate(t.speed)} · termina em cerca de ${formatDuration((t.size - t.bytes) / t.speed)}` : ''}. Você pode navegar pelo APMail; mantenha esta aba aberta até concluir o envio.`
                 : t.error}
             </p>
             {t.status === 'sending' && (

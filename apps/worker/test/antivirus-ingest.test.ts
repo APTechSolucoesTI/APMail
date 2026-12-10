@@ -146,6 +146,8 @@ it.each(['pop3', 'archive'] as const)(
         storage_key: expect.stringMatching(/^mail-raw\//),
       }),
     );
-    expect(security.enqueueSecurityScan).toHaveBeenCalledTimes(3);
+    expect(security.registerSecurityFile).toHaveBeenCalledTimes(3);
+    // Backup imports leave the files pending for the bounded bulk sweep (no job per file).
+    expect(security.enqueueSecurityScan).toHaveBeenCalledTimes(kind === 'archive' ? 0 : 3);
   },
 );

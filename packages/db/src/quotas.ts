@@ -59,3 +59,13 @@ export async function assertMailboxSlot(db: Kysely<DB>, tenant: string) {
   if (row?.mode === 'manual' && row.cap !== null && BigInt(row.allocated) >= BigInt(row.cap))
     throw Error('mailbox_allocation_required');
 }
+/** Recompute the incremental quota counters from the exact usage (absorbs any drift).
+ * One tenant per transaction: each holds only its own tenant lock briefly. */
+export async function rebuildStorageQuotaCounters(db: Kysely<DB>) {
+  const tenants = await db.selectFrom('tenants').select('id').execute();
+  for (const tenant of tenants)
+    await db
+      .transaction()
+      .execute((tx) => sql`select storage_quota_counters_rebuild(${tenant.id}::uuid)`.execute(tx));
+  return tenants.length;
+}

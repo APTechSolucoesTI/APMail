@@ -1,6 +1,6 @@
 import { useRef, useState, useEffect } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Upload, Download, Play, X, Settings2, Loader2 } from 'lucide-react';
+import { Upload, Download, X, Settings2, Loader2, ListChecks } from 'lucide-react';
 import { Link } from '@tanstack/react-router';
 import { toast } from 'sonner';
 import {
@@ -33,32 +33,15 @@ import {
 } from '@/components/ui/select';
 import { ConfigurableTable } from '@/components/data/configurable-table';
 import { ConfirmDialog } from '@/components/common/confirm-dialog';
-import { StatusBadge, type StatusVariant } from '@/components/common/status-badge';
 import { StorageUsageBar } from '@/components/storage/storage-quotas';
 import { PstExportJobs, usePstExportJobs } from './pst-export-jobs';
+import { ArchiveTaskStatus, archiveStateLabel } from './mail-archive-progress';
+import { formatDuration, formatRate } from '@/lib/mail-archive-progress';
 type Admission = {
   near_limit: boolean;
   tenant_remaining_bytes: string | null;
   mailbox_remaining_bytes: string | null;
   warning: string | null;
-};
-const states: Record<string, string> = {
-  uploading: 'Envio incompleto',
-  queued: 'Na fila',
-  running: 'Importando',
-  paused: 'Pausada pela cota',
-  completed: 'Concluída',
-  failed: 'Falha',
-  cancelled: 'Cancelada',
-};
-const stateVariants: Record<string, StatusVariant> = {
-  uploading: 'neutral',
-  queued: 'neutral',
-  running: 'info',
-  paused: 'warning',
-  completed: 'success',
-  failed: 'danger',
-  cancelled: 'neutral',
 };
 export function MailArchivesPanel({ mailboxId }: { mailboxId: string }) {
   const tenant = useTenantId(),
@@ -131,7 +114,7 @@ export function MailArchivesPanel({ mailboxId }: { mailboxId: string }) {
       return;
     }
     if (value.size <= 0 || value.size > MAIL_ARCHIVE_MAX_BYTES) {
-      setError('O arquivo deve ter conteúdo e no máximo 20 GiB.');
+      setError('O arquivo deve ter conteúdo e no máximo 100 GiB.');
       return;
     }
     setChecking(true);
@@ -250,7 +233,7 @@ export function MailArchivesPanel({ mailboxId }: { mailboxId: string }) {
       <div className="space-y-3 rounded-lg border bg-card p-4">
         <h2 className="text-lg font-semibold">Importar e-mails de um arquivo</h2>
         <p className="text-sm text-muted-foreground">
-          PST, OST, MBOX, EML, EMLX ou ZIP com EML/MBOX/EMLX. Até 20 GiB por arquivo e 50 MiB por
+          PST, OST, MBOX, EML, EMLX ou ZIP com EML/MBOX/EMLX. Até 100 GiB por arquivo e 50 MiB por
           mensagem. Apenas e-mails são importados; contatos e calendários não entram.
         </p>
         <Label htmlFor={'archive-file-' + mailboxId}>Arquivo de e-mail ou backup</Label>
@@ -351,10 +334,17 @@ export function MailArchivesPanel({ mailboxId }: { mailboxId: string }) {
           </p>
         )}
         <p className="text-sm text-muted-foreground">
-          Você pode fechar este painel ou navegar pelo APMail durante o envio. Mantenha o APMail
-          aberto até o arquivo ser recebido. Depois, análise e importação continuam na fila do
-          servidor, mesmo com o navegador fechado.
+          Durante o envio você pode navegar pelo APMail, mas mantenha a aba aberta: o arquivo está
+          neste computador. Quedas de conexão são retomadas automaticamente. Se fechar a aba,
+          selecione o mesmo arquivo para continuar do último bloco recebido. Depois do envio, a
+          análise e a importação acontecem no servidor: pode fechar o navegador ou desligar o
+          computador.
         </p>
+        <Button asChild variant="link" size="sm" className="h-auto p-0">
+          <Link to="/admin/imports">
+            <ListChecks aria-hidden /> Acompanhar todas as importações da empresa
+          </Link>
+        </Button>
         <details className="text-xs text-muted-foreground">
           <summary className="cursor-pointer rounded-sm py-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
             Como funciona a importação e a retomada
@@ -384,6 +374,20 @@ export function MailArchivesPanel({ mailboxId }: { mailboxId: string }) {
             />
             <p role="status" className="text-sm">
               Enviando arquivo: {transfer?.progress ?? progress}%
+              {transfer && transfer.size > 0 && (
+                <>
+                  {' '}
+                  · {formatStorageBytes(String(transfer.bytes))} de{' '}
+                  {formatStorageBytes(String(transfer.size))}
+                  {transfer.speed > 0 && (
+                    <>
+                      {' '}
+                      · {formatRate(transfer.speed)} · termina em cerca de{' '}
+                      {formatDuration((transfer.size - transfer.bytes) / transfer.speed)}
+                    </>
+                  )}
+                </>
+              )}
             </p>
           </div>
         )}
@@ -525,92 +529,24 @@ export function MailArchivesPanel({ mailboxId }: { mailboxId: string }) {
             id: 'state',
             header: 'Situação',
             cell: (t) => (
-              <span>
-                <StatusBadge
-                  label={
-                    t.state === 'running' && !t.analyzed_at
-                      ? 'Analisando arquivo'
-                      : (states[t.state] ?? t.state)
-                  }
-                  variant={stateVariants[t.state] ?? 'neutral'}
-                />
-                {t.state === 'uploading' && (
-                  <span className="mt-1 block text-xs text-muted-foreground">
-                    {formatStorageBytes(t.uploaded_bytes)} de {formatStorageBytes(t.size_bytes)}{' '}
-                    recebidos
-                  </span>
-                )}
-                {t.state === 'running' && !t.analyzed_at && (
-                  <span className="mt-1 block text-xs text-muted-foreground" role="status">
-                    {t.analyzed_messages ?? 0} mensagens analisadas ·{' '}
-                    {formatStorageBytes(t.expanded_bytes ?? '0')} extraídos
-                  </span>
-                )}
-                {t.analyzed_at && t.analyzed_messages > 0 && (
-                  <span className="mt-2 block min-w-36 space-y-1">
-                    <progress
-                      className="storage-quota-bar h-2 w-full"
-                      max={t.analyzed_messages}
-                      value={t.cursor}
-                      aria-label={'Processamento de ' + t.filename}
-                    />
-                    <span className="block text-xs text-muted-foreground">
-                      {t.cursor} de {t.analyzed_messages} mensagens ·{' '}
-                      {Math.floor((t.cursor * 100) / t.analyzed_messages)}%
-                    </span>
-                  </span>
-                )}
-                {t.last_error && (
-                  <span
-                    className={
-                      'mt-1 block max-w-80 whitespace-normal ' +
-                      (t.state === 'paused' ? 'text-warning-fg' : 'text-destructive')
-                    }
-                  >
-                    {t.last_error}
-                  </span>
-                )}
-                {['paused', 'failed'].includes(t.state) &&
-                  Number(t.uploaded_bytes) === Number(t.size_bytes) && (
-                    <span className="mt-2 block space-y-2">
-                      <span className="block text-xs text-muted-foreground">
-                        {t.cursor} mensagens processadas foram preservadas. Não é necessário enviar
-                        o arquivo novamente.
-                      </span>
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        disabled={acting !== null}
-                        aria-label={'Retomar ' + t.filename}
-                        onClick={() =>
-                          void action(t.id, 'resume')
-                            .then(() =>
-                              toast.success(
-                                'Importação na fila. O processamento continua do último registro confirmado.',
-                              ),
-                            )
-                            .catch((e: unknown) =>
-                              toast.error(
-                                e instanceof Error ? e.message : 'Não foi possível retomar.',
-                              ),
-                            )
-                        }
-                      >
-                        {acting === t.id ? (
-                          <Loader2
-                            className="animate-spin motion-reduce:animate-none"
-                            aria-hidden
-                          />
-                        ) : (
-                          <Play aria-hidden />
-                        )}
-                        {acting === t.id ? 'Retomando…' : 'Retomar'}
-                      </Button>
-                    </span>
-                  )}
-              </span>
+              <ArchiveTaskStatus
+                task={t}
+                mailboxId={mailboxId}
+                acting={acting === t.id}
+                onResume={() =>
+                  void action(t.id, 'resume')
+                    .then(() =>
+                      toast.success(
+                        'Importação na fila. O processamento continua do último registro confirmado.',
+                      ),
+                    )
+                    .catch((e: unknown) =>
+                      toast.error(e instanceof Error ? e.message : 'Não foi possível retomar.'),
+                    )
+                }
+              />
             ),
-            value: (t) => states[t.state] ?? t.state,
+            value: (t) => archiveStateLabel(t),
           },
           {
             id: 'size_bytes',
@@ -641,6 +577,7 @@ export function MailArchivesPanel({ mailboxId }: { mailboxId: string }) {
           },
           { id: 'imported', header: 'Importados', align: 'right' },
           { id: 'skipped', header: 'Duplicados ignorados', align: 'right' },
+          { id: 'failed', header: 'Falhas', align: 'right' },
           {
             id: 'created_at',
             header: 'Criado em',

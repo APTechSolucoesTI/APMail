@@ -33,7 +33,8 @@ function sendBlock(
     const cleanup = () => signal.removeEventListener('abort', abort);
     xhr.open('PATCH', '/api' + path);
     xhr.withCredentials = true;
-    xhr.timeout = 120000;
+    // 16 MiB blocks: allow slow links (~0.5 Mbit/s) before treating the block as lost.
+    xhr.timeout = 300000;
     xhr.setRequestHeader('Content-Type', 'application/octet-stream');
     xhr.setRequestHeader('Upload-Offset', String(offset));
     xhr.upload.onprogress = (event) => progress(event.loaded);
@@ -83,6 +84,8 @@ function sendBlock(
   });
 }
 
+/** Consecutive failed blocks tolerated (backoff up to 30 s: ~10 minutes offline). */
+export const ARCHIVE_UPLOAD_MAX_RETRIES = 30;
 /** Each acknowledged offset is durable. A lost response is resolved by consulting the
  * checkpoint rather than replaying the block and duplicating archive bytes. */
 export async function uploadArchiveBlocks(
@@ -91,6 +94,8 @@ export async function uploadArchiveBlocks(
   file: File,
   signal: AbortSignal,
   progress: (percent: number) => void,
+  /** Bytes known to the server plus the block in flight (speed and time estimates). */
+  onBytes?: (bytes: number) => void,
 ) {
   const path = `/mailboxes/${mailboxId}/archive-imports/${initial.id}/upload`;
   let task = await api<MailArchiveTask>(path, { signal });
@@ -108,13 +113,17 @@ export async function uploadArchiveBlocks(
         'O checkpoint não corresponde ao arquivo selecionado. Cancele a importação e selecione o backup original.',
       );
     progress(Math.floor((offset * 100) / file.size));
+    onBytes?.(offset);
     try {
       const next = await sendBlock(
         path,
         file.slice(offset, offset + MAIL_ARCHIVE_CHUNK_BYTES),
         offset,
         signal,
-        (bytes) => progress(Math.min(99, Math.floor(((offset + bytes) * 100) / file.size))),
+        (bytes) => {
+          progress(Math.min(99, Math.floor(((offset + bytes) * 100) / file.size)));
+          onBytes?.(offset + bytes);
+        },
       );
       if (Number(next.uploaded_bytes) <= offset)
         throw new Error('O servidor não confirmou o progresso do envio.');
@@ -126,7 +135,7 @@ export async function uploadArchiveBlocks(
         error instanceof ApiError &&
         ([0, 408, 429, 500, 502, 503, 504].includes(error.status) ||
           error.code === 'archive_upload_offset');
-      if (!retryable || ++retries > 3) throw error;
+      if (!retryable || ++retries > ARCHIVE_UPLOAD_MAX_RETRIES) throw error;
       // Small abortable backoff also handles rate limits during fast LAN uploads.
       await new Promise<void>((resolve, reject) => {
         const abort = () => {
@@ -138,7 +147,7 @@ export async function uploadArchiveBlocks(
             signal.removeEventListener('abort', abort);
             resolve();
           },
-          error.status === 429 ? 15000 : retries * 1000,
+          error.status === 429 ? 15000 : Math.min(30000, 1000 * 2 ** Math.min(retries - 1, 5)),
         );
         signal.addEventListener('abort', abort, { once: true });
         if (signal.aborted) abort();
@@ -155,5 +164,6 @@ export async function uploadArchiveBlocks(
   // Processing can fail before the final upload response arrives. The source is
   // already durable: expose Retomar instead of telling the user to upload again.
   progress(100);
+  onBytes?.(file.size);
   return task;
 }

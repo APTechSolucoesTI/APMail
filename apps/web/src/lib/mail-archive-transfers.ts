@@ -16,9 +16,23 @@ export type ArchiveTransfer = {
   fingerprint: string;
   task: MailArchiveTask | null;
   progress: number;
+  /** Bytes confirmed by the server plus the block in flight. */
+  bytes: number;
+  size: number;
+  /** Recent upload rate (bytes/s); 0 until measurable. */
+  speed: number;
   status: 'sending' | 'received' | 'failed' | 'interrupted';
   error: string;
 };
+/** Upload rate over a sliding window, robust to the per-block pauses. */
+export function uploadRate(samples: { at: number; bytes: number }[], now = Date.now()) {
+  const recent = samples.filter((sample) => now - sample.at <= 30000);
+  if (recent.length < 2) return 0;
+  const first = recent[0]!,
+    last = recent.at(-1)!;
+  const seconds = (last.at - first.at) / 1000;
+  return seconds >= 2 ? Math.max(0, (last.bytes - first.bytes) / seconds) : 0;
+}
 const key = (scope: ArchiveTransferScope) =>
   JSON.stringify([scope.tenantId, scope.userId, scope.mailboxId]);
 const transfers = new Map<string, ArchiveTransfer>();
@@ -27,6 +41,14 @@ const runs = new Map<string, Promise<MailArchiveTask>>();
 const listeners = new Set<() => void>();
 let snapshot: readonly ArchiveTransfer[] = [];
 let nextRun = 0;
+// Closing the tab stops the upload (the file lives in this browser); warn before leaving.
+// Everything already received stays on the server and continues from the same file.
+if (typeof window !== 'undefined')
+  window.addEventListener('beforeunload', (event) => {
+    if (![...transfers.values()].some((transfer) => transfer.status === 'sending')) return;
+    event.preventDefault();
+    event.returnValue = '';
+  });
 const publish = () => {
   snapshot = [...transfers.values()];
   for (const listener of listeners) listener();
@@ -90,6 +112,9 @@ export function startArchiveTransfer(
     targetFolder,
     task: initial,
     progress: Math.floor((Number(initial?.uploaded_bytes ?? 0) * 100) / file.size),
+    bytes: Number(initial?.uploaded_bytes ?? 0),
+    size: file.size,
+    speed: 0,
     status: 'sending',
     error: '',
   });
@@ -143,14 +168,34 @@ export function startArchiveTransfer(
       }
       update({ task });
       refresh(scope);
+      const samples: { at: number; bytes: number }[] = [];
+      let published = 0;
       const received = await uploadArchiveBlocks(
         scope.mailboxId,
         task,
         file,
         controller.signal,
-        (progress) => update({ progress }),
+        (progress) => {
+          if (progress !== transfers.get(id)?.progress) update({ progress });
+        },
+        (bytes) => {
+          const now = Date.now();
+          samples.push({ at: now, bytes });
+          while (samples.length > 2 && now - samples[0]!.at > 30000) samples.shift();
+          // Re-render at most once per second.
+          if (now - published < 1000) return;
+          published = now;
+          update({ bytes, speed: uploadRate(samples, now) });
+        },
       );
-      update({ status: 'received', progress: 100, file: null, task: received });
+      update({
+        status: 'received',
+        progress: 100,
+        bytes: file.size,
+        speed: 0,
+        file: null,
+        task: received,
+      });
       toast.success(
         'Arquivo recebido. A importação continua no servidor; você pode fechar o painel.',
       );

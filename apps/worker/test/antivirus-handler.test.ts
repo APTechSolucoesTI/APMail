@@ -12,7 +12,9 @@ beforeEach(() => vi.resetAllMocks());
 it('o sweep recupera tarefas persistentes mesmo com motor offline', async () => {
   scans.refreshAntivirusHealth.mockResolvedValue({ status: 'offline' });
   scans.sweepSecurityFiles.mockResolvedValue(2);
-  const r = { db: {}, queues: { 'antivirus-scan': {} }, env: {} } as unknown as WorkerResources;
+  // Scan backlog already full: the bulk top-up adds nothing.
+  const queue = { getJobCounts: vi.fn().mockResolvedValue({ wait: 5000, prioritized: 0 }) };
+  const r = { db: {}, queues: { 'antivirus-scan': queue }, env: {} } as unknown as WorkerResources;
   expect(await handleAntivirus(r, { sweep: true })).toBe(2);
   expect(scans.sweepSecurityFiles).toHaveBeenCalledWith(r.db, r.queues['antivirus-scan']);
 });

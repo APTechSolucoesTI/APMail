@@ -367,12 +367,17 @@ it('upgrades legacy archive checkpoints at full quota without charging upload bo
       { filename: 'queued.eml', bytes: '1000', upload_fingerprint: null },
       { filename: 'uploading.eml', bytes: '0', upload_fingerprint: null },
     ]);
+    // Later migrations add columns, so row metadata is measured on the current schema;
+    // what must not change is the charge when upload/analysis bookkeeping moves.
+    await client.query('update mail_archive_imports set filename=filename');
+    const migrated = (await client.query('select storage_quota_usage($1)::text bytes', [tenant]))
+      .rows[0].bytes;
     await client.query(
       "update mail_archive_imports set uploaded_bytes=100,analyzed_messages=10,expanded_bytes=5000,processed_bytes=2000,added_storage_bytes=4000,analyzed_at=now() where state='uploading'",
     );
     expect(
       (await client.query('select storage_quota_usage($1)::text bytes', [tenant])).rows[0].bytes,
-    ).toBe(before);
+    ).toBe(migrated);
     expect(
       (
         await client.query(

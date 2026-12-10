@@ -36,6 +36,7 @@ import { Route as AppAdminAccessProfilesRouteImport } from './routes/_app.admin.
 import { Route as AppAdminAuditRouteImport } from './routes/_app.admin.audit'
 import { Route as AppAdminCompanyRouteImport } from './routes/_app.admin.company'
 import { Route as AppAdminDomainsRouteImport } from './routes/_app.admin.domains'
+import { Route as AppAdminImportsRouteImport } from './routes/_app.admin.imports'
 import { Route as AppAdminIntegrationsRouteImport } from './routes/_app.admin.integrations'
 import { Route as AppAdminMailRetentionRouteImport } from './routes/_app.admin.mail-retention'
 import { Route as AppAdminMailboxesRouteImport } from './routes/_app.admin.mailboxes'
@@ -199,6 +200,11 @@ const AppAdminCompanyRoute = AppAdminCompanyRouteImport.update({
 const AppAdminDomainsRoute = AppAdminDomainsRouteImport.update({
   id: '/domains',
   path: '/domains',
+  getParentRoute: () => AppAdminRoute,
+} as any)
+const AppAdminImportsRoute = AppAdminImportsRouteImport.update({
+  id: '/imports',
+  path: '/imports',
   getParentRoute: () => AppAdminRoute,
 } as any)
 const AppAdminIntegrationsRoute = AppAdminIntegrationsRouteImport.update({
@@ -384,6 +390,7 @@ export interface FileRoutesByFullPath {
   '/admin/audit': typeof AppAdminAuditRoute
   '/admin/company': typeof AppAdminCompanyRoute
   '/admin/domains': typeof AppAdminDomainsRoute
+  '/admin/imports': typeof AppAdminImportsRoute
   '/admin/integrations': typeof AppAdminIntegrationsRoute
   '/admin/mail-retention': typeof AppAdminMailRetentionRoute
   '/admin/mailboxes': typeof AppAdminMailboxesRoute
@@ -440,6 +447,7 @@ export interface FileRoutesByTo {
   '/admin/audit': typeof AppAdminAuditRoute
   '/admin/company': typeof AppAdminCompanyRoute
   '/admin/domains': typeof AppAdminDomainsRoute
+  '/admin/imports': typeof AppAdminImportsRoute
   '/admin/integrations': typeof AppAdminIntegrationsRoute
   '/admin/mail-retention': typeof AppAdminMailRetentionRoute
   '/admin/mailboxes': typeof AppAdminMailboxesRoute
@@ -500,6 +508,7 @@ export interface FileRoutesById {
   '/_app/admin/audit': typeof AppAdminAuditRoute
   '/_app/admin/company': typeof AppAdminCompanyRoute
   '/_app/admin/domains': typeof AppAdminDomainsRoute
+  '/_app/admin/imports': typeof AppAdminImportsRoute
   '/_app/admin/integrations': typeof AppAdminIntegrationsRoute
   '/_app/admin/mail-retention': typeof AppAdminMailRetentionRoute
   '/_app/admin/mailboxes': typeof AppAdminMailboxesRoute
@@ -560,6 +569,7 @@ export interface FileRouteTypes {
     | '/admin/audit'
     | '/admin/company'
     | '/admin/domains'
+    | '/admin/imports'
     | '/admin/integrations'
     | '/admin/mail-retention'
     | '/admin/mailboxes'
@@ -616,6 +626,7 @@ export interface FileRouteTypes {
     | '/admin/audit'
     | '/admin/company'
     | '/admin/domains'
+    | '/admin/imports'
     | '/admin/integrations'
     | '/admin/mail-retention'
     | '/admin/mailboxes'
@@ -675,6 +686,7 @@ export interface FileRouteTypes {
     | '/_app/admin/audit'
     | '/_app/admin/company'
     | '/_app/admin/domains'
+    | '/_app/admin/imports'
     | '/_app/admin/integrations'
     | '/_app/admin/mail-retention'
     | '/_app/admin/mailboxes'
@@ -912,6 +924,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppAdminDomainsRouteImport
       parentRoute: typeof AppAdminRoute
     }
+    '/_app/admin/imports': {
+      id: '/_app/admin/imports'
+      path: '/imports'
+      fullPath: '/admin/imports'
+      preLoaderRoute: typeof AppAdminImportsRouteImport
+      parentRoute: typeof AppAdminRoute
+    }
     '/_app/admin/integrations': {
       id: '/_app/admin/integrations'
       path: '/integrations'
@@ -1130,6 +1149,7 @@ interface AppAdminRouteChildren {
   AppAdminAuditRoute: typeof AppAdminAuditRoute
   AppAdminCompanyRoute: typeof AppAdminCompanyRoute
   AppAdminDomainsRoute: typeof AppAdminDomainsRoute
+  AppAdminImportsRoute: typeof AppAdminImportsRoute
   AppAdminIntegrationsRoute: typeof AppAdminIntegrationsRoute
   AppAdminMailRetentionRoute: typeof AppAdminMailRetentionRoute
   AppAdminMailboxesRoute: typeof AppAdminMailboxesRoute
@@ -1149,6 +1169,7 @@ const AppAdminRouteChildren: AppAdminRouteChildren = {
   AppAdminAuditRoute: AppAdminAuditRoute,
   AppAdminCompanyRoute: AppAdminCompanyRoute,
   AppAdminDomainsRoute: AppAdminDomainsRoute,
+  AppAdminImportsRoute: AppAdminImportsRoute,
   AppAdminIntegrationsRoute: AppAdminIntegrationsRoute,
   AppAdminMailRetentionRoute: AppAdminMailRetentionRoute,
   AppAdminMailboxesRoute: AppAdminMailboxesRoute,

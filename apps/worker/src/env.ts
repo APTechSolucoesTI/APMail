@@ -37,6 +37,8 @@ export const envSchema = z.object({
   WORKER_SYNC_CONCURRENCY: z.coerce.number().int().positive().default(5),
   WORKER_SEND_CONCURRENCY: z.coerce.number().int().positive().default(5),
   WORKER_ACTIONS_CONCURRENCY: z.coerce.number().int().positive().default(5),
+  // Backup imports/exports processed at once (each PST import runs one converter process).
+  WORKER_ARCHIVE_CONCURRENCY: z.coerce.number().int().min(1).max(16).default(4),
   SYSTEM_SMTP_HOST: z.string().default('localhost'),
   SYSTEM_SMTP_PORT: z.coerce.number().default(1025),
   SYSTEM_SMTP_SECURE: z

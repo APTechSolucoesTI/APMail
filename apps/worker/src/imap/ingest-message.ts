@@ -128,6 +128,25 @@ export async function ingestMessage(
       return existing.thread_id;
     }
   }
+  // POP3 receiving mail that a backup import already brought in (PST/MBOX of the same
+  // account): same Message-ID and sender is the same message, so record the receipt only.
+  if (external?.kind === 'pop3' && parsed?.messageId) {
+    const imported = await r.db
+      .selectFrom('messages')
+      .select('thread_id')
+      .where('tenant_id', '=', box.tenant_id)
+      .where('mailbox_id', '=', box.id)
+      .where('message_id_header', '=', header)
+      .where('source_kind', '=', 'archive')
+      .where('from_address', '=', from.address)
+      .where('deleted_at', 'is', null)
+      .executeTakeFirst();
+    if (imported) {
+      if (external.persisted)
+        await r.db.transaction().execute((tx) => external.persisted!(tx, false));
+      return imported.thread_id;
+    }
+  }
   const sentCopy = await r.db
     .selectFrom('messages')
     .select(['id', 'thread_id'])
@@ -468,10 +487,13 @@ export async function ingestMessage(
     );
     throw error;
   }
-  for (const file of scans)
-    await enqueueSecurityScan(r.queues['antivirus-scan'], file).catch(() =>
-      r.log.warn({ mailbox_id: box.id }, 'Verificação de anexo aguardando recuperação da fila.'),
-    );
+  // Backup imports can register millions of files: the antivirus sweep feeds them to the
+  // scanner in bounded batches (topUpBulkScans) instead of one Redis job per file.
+  if (external?.kind !== 'archive')
+    for (const file of scans)
+      await enqueueSecurityScan(r.queues['antivirus-scan'], file).catch(() =>
+        r.log.warn({ mailbox_id: box.id }, 'Verificação de anexo aguardando recuperação da fila.'),
+      );
   if (calendarChanged) r.io.to('mailbox:' + box.id).emit('calendar:changed', {});
   return result;
 }

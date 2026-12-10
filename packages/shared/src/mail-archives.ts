@@ -1,7 +1,9 @@
 import { z } from 'zod';
 export const mailArchiveFormats = ['pst', 'ost', 'mbox', 'eml', 'emlx', 'zip'] as const;
-export const MAIL_ARCHIVE_MAX_BYTES = 20 * 1024 ** 3;
-export const MAIL_ARCHIVE_CHUNK_BYTES = 4 * 1024 ** 2;
+/** Largest accepted backup file (single PST/OST/MBOX/ZIP). */
+export const MAIL_ARCHIVE_MAX_BYTES = 100 * 1024 ** 3;
+/** Upload block: large enough to keep a 30 GB upload at ~2k requests, small enough to retry cheaply. */
+export const MAIL_ARCHIVE_CHUNK_BYTES = 16 * 1024 ** 2;
 export const MAIL_ARCHIVE_FINGERPRINT_BYTES = 64 * 1024;
 export const MAIL_MESSAGE_MAX_BYTES = 50 * 1024 ** 2;
 export const archiveFolderOrderSchema = z.enum(['original', 'alphabetical']);
@@ -54,7 +56,30 @@ export type MailArchiveTask = {
   cursor: number;
   imported: number;
   skipped: number;
+  /** Messages that could not be imported (details in the error list). */
+  failed: number;
+  retry_count: number;
+  next_retry_at: string | null;
+  uploaded_at: string | null;
+  processing_started_at: string | null;
+  /** Current processing run: rate = (cursor - session_start_cursor) / elapsed. */
+  session_started_at: string | null;
+  session_start_cursor: number;
+  completed_at: string | null;
   last_error: string | null;
   created_at: string;
   updated_at: string;
+};
+/** Company-wide monitor row: one import of any mailbox. */
+export type MailArchiveOverviewTask = MailArchiveTask & {
+  mailbox_id: string;
+  mailbox_name: string;
+  mailbox_email: string;
+};
+export type MailArchiveImportError = {
+  item_index: number;
+  folder: string;
+  subject: string;
+  reason: string;
+  created_at: string;
 };

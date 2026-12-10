@@ -14,7 +14,7 @@ import { Emitter } from '@socket.io/redis-emitter';
 import { handleMailboxConnection } from './handlers/mailbox-connection.js';
 import { handleMailboxSync } from './handlers/mailbox-sync.js';
 import { handlePushSeen } from './imap/seen-sync.js';
-import { handleMailArchive } from './handlers/mail-archive.js';
+import { handleMailArchive, stopArchiveImports } from './handlers/mail-archive.js';
 import { handlePstExport, cleanupPstExports } from './handlers/pst-export.js';
 import { cleanupMailArchiveFiles } from './handlers/mail-archive-maintenance.js';
 import { purgeMailboxes } from './handlers/mailbox-purge.js';
@@ -31,7 +31,12 @@ import { handleGoogleMeet } from './handlers/google-meet.js';
 import { handleAntivirus, ensureAntivirusScheduler } from './handlers/antivirus.js';
 import { QUEUE_NAMES, socketRedisKey } from '@apmail/shared';
 import { readEnv } from './env.js';
-import { requestStorageScan, reconcileStorage, collectPlatformResources } from '@apmail/db';
+import {
+  requestStorageScan,
+  reconcileStorage,
+  collectPlatformResources,
+  rebuildStorageQuotaCounters,
+} from '@apmail/db';
 const env = readEnv();
 if (env.NODE_ENV === 'production') await migrate(env.DATABASE_URL);
 let stopping = false;
@@ -85,6 +90,11 @@ const workers = QUEUE_NAMES.map(
               'continue',
               { mode, run_id: runId },
               { delay: 1000, attempts: 3 },
+            );
+          // The nightly full inventory also re-derives the incremental quota counters.
+          if (done && mode === 'full')
+            await rebuildStorageQuotaCounters(db).catch((error) =>
+              log.warn({ err: error }, 'Reconstrução dos contadores de cota adiada.'),
             );
           if (done)
             await collectPlatformResources(db, connection, env.STORAGE_DIR, {
@@ -230,7 +240,9 @@ const workers = QUEUE_NAMES.map(
                       ? 1
                       : name === 'mail-actions'
                         ? env.WORKER_ACTIONS_CONCURRENCY
-                        : 2,
+                        : name === 'mail-archive'
+                          ? env.WORKER_ARCHIVE_CONCURRENCY
+                          : 2,
       },
     ),
 );
@@ -378,6 +390,8 @@ for (const signal of ['SIGINT', 'SIGTERM'])
     clearInterval(watchdog);
     const timeout = setTimeout(() => process.exit(1), 30000);
     timeout.unref();
+    // Long imports checkpoint and requeue themselves instead of holding the shutdown.
+    stopArchiveImports();
     await Promise.all(workers.map((worker) => worker.close()));
     closeImapConnections();
     await resources.close();

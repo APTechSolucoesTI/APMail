@@ -300,6 +300,12 @@ it('bloqueia cota individual mesmo quando a empresa ainda tem capacidade', async
       Buffer.from('arquivo'),
     ),
   ).rejects.toThrow('mailbox_storage_quota_exceeded');
+  // Mailbox access is explicit: the owner sends as a member of this box.
+  await db
+    .insertInto('mailbox_members')
+    .values({ tenant_id: tenant, mailbox_id: box, user_id: owner, role: 'mailbox_admin' })
+    .onConflict((oc) => oc.doNothing())
+    .execute();
   const failed = await call('POST', '/api/outbox', owner, {
     mailbox_id: box,
     kind: 'new',

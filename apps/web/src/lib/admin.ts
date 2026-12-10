@@ -47,6 +47,12 @@ export const adminSections: {
     description: 'Conexões e autorizações dos seus serviços.',
   },
   {
+    path: '/admin/imports',
+    label: 'Importações de backup',
+    permission: 'archives',
+    description: 'Envios e importações de PST/MBOX de todas as caixas.',
+  },
+  {
     path: '/admin/mail-retention',
     label: 'E-mails em retenção',
     permission: 'retention.manage',
