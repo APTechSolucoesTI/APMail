@@ -51,6 +51,17 @@ export function ContactReadOnly({
             </Button>
           )}
         </div>
+        {contact.integration && (
+          <p
+            role="note"
+            className="rounded-md border border-sky-200 bg-sky-50 px-3 py-2 text-sm text-sky-900 dark:border-sky-900 dark:bg-sky-950 dark:text-sky-100"
+          >
+            Contato integrado ao {contact.integration.source_label}.
+            {contact.integration.readonly
+              ? ` Para alterar, edite o cadastro no ${contact.integration.source_label}.`
+              : ''}
+          </p>
+        )}
         <dl className="grid gap-4 sm:grid-cols-2">
           {fields
             .filter(([, value]) => !!value)

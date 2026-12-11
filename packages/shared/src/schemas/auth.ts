@@ -46,6 +46,8 @@ export const tenantSettingsSchema = z
     restrict_operators_to_assigned: z.boolean().optional(),
     archive_completed_after_days: z.number().int().min(0).max(365).optional(),
     contact_mode: z.enum(['tenant', 'personal']).optional(),
+    /** Contacts mirrored from an external system (e.g. Curciol) can only be changed there. */
+    contacts_integrated_readonly: z.boolean().optional(),
     max_attachment_mb: z.number().int().min(1).max(25),
     sla_first_response_hours: z.number().int().min(1).max(720),
     sla_first_response_minutes: z.number().int().min(1).max(43200),

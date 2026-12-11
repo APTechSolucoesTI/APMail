@@ -17,6 +17,7 @@ import { readableFolders, folderPredicate } from '../authz/folders.js';
 import type { Resources } from './resources.js';
 import { registerContactImports } from './contact-imports.js';
 import { resolveContacts } from './contact-resolution.js';
+import { assertContactEditable, contactIntegration } from './contact-integration.js';
 type Database = Kysely<DB> | Transaction<DB>;
 type Context = ReturnType<typeof requireTenant>;
 export const contactVisible = (c: Context) =>
@@ -55,7 +56,7 @@ export async function readContact(db: Database, c: Context, id: string) {
     .orderBy('is_primary', 'desc')
     .orderBy('email')
     .execute();
-  return { ...contact, emails };
+  return { ...contact, emails, integration: await contactIntegration(db, c.tenantId, id) };
 }
 async function nickname(db: Database, c: Context, id: string, value: string) {
   if (!value)
@@ -185,6 +186,7 @@ export async function saveContact(
       }
     }
   }
+  if (old) await assertContactEditable(tx, c.tenantId, old.id);
   const row = id
     ? await tx
         .updateTable('contacts')
@@ -276,6 +278,7 @@ export async function registerContactDirectory(app: FastifyInstance, r: Resource
     const row = await r.db.transaction().execute(async (tx) => {
       await lockStorageTenant(tx, c.tenantId);
       const contact = await readContact(tx, c, id);
+      await assertContactEditable(tx, c.tenantId, id);
       const existing = (await resolveContacts(tx, c, [email]))[email];
       if (existing && existing.id !== id)
         throw conflict('Este endereço já está vinculado a outro contato visível na sua agenda.');
@@ -430,6 +433,14 @@ export async function registerContactDirectory(app: FastifyInstance, r: Resource
         >`array(select e.email from contact_emails e where e.contact_id=contacts.id order by e.is_primary desc,e.email)`.as(
           'emails',
         ),
+        sql<
+          string | null
+        >`(select l.source_label from contact_external_links l where l.tenant_id=contacts.tenant_id and l.contact_id=contacts.id)`.as(
+          'integration_label',
+        ),
+        sql<boolean>`exists(select 1 from contact_external_links l join tenants t on t.id=l.tenant_id where l.tenant_id=contacts.tenant_id and l.contact_id=contacts.id and coalesce((t.settings->>'contacts_integrated_readonly')::boolean,false))`.as(
+          'integration_readonly',
+        ),
       ])
       .orderBy(
         q.sort === 'nickname'
@@ -480,6 +491,7 @@ export async function registerContactDirectory(app: FastifyInstance, r: Resource
       await lockStorageTenant(tx, c.tenantId);
       const old = await readContact(tx, c, id);
       if (old.scope === 'tenant') requireCapability(c, 'contacts_manage');
+      await assertContactEditable(tx, c.tenantId, id);
       await tx
         .deleteFrom('contacts')
         .where('id', '=', id)

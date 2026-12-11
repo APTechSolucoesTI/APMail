@@ -79,7 +79,7 @@ export function ContactEditorDialog({
   onClose: () => void;
 }) {
   const canRead = useAccess('contacts'),
-    canWrite = useAccess(id ? 'contacts.edit' : 'contacts.create');
+    canEditContacts = useAccess(id ? 'contacts.edit' : 'contacts.create');
   const tenant = useTenantId(),
     user = useQuery(meQuery).data?.user.id;
   const q = useQuery({
@@ -87,6 +87,7 @@ export function ContactEditorDialog({
     queryFn: ({ signal }) => api<ContactDetail>('/contacts/' + id, { signal }),
     enabled: !!id && canRead,
   });
+  const canWrite = canEditContacts && !q.data?.integration?.readonly;
   const defaults: ContactInput = {
     name,
     nickname: '',

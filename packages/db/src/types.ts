@@ -250,6 +250,26 @@ export interface ContactEmails {
   tenant_id: string;
 }
 
+export interface ContactExternalLinks {
+  contact_id: string;
+  created_at: Generated<Timestamp>;
+  /**
+   * Addresses managed by the integration; other addresses of the contact were typed in APMail
+   */
+  emails: Generated<string[]>;
+  external_id: string;
+  payload_hash: string;
+  /**
+   * Phone numbers (E.164) managed by the integration
+   */
+  phones: Generated<string[]>;
+  source: string;
+  source_label: string;
+  synced_at: Generated<Timestamp>;
+  tenant_id: string;
+  token_id: string | null;
+}
+
 export interface ContactImports {
   created_at: Generated<Timestamp>;
   cursor: Generated<number>;
@@ -1585,6 +1605,7 @@ export interface DB {
   chat_messages: ChatMessages;
   chat_participants: ChatParticipants;
   contact_emails: ContactEmails;
+  contact_external_links: ContactExternalLinks;
   contact_imports: ContactImports;
   contact_user_nicknames: ContactUserNicknames;
   contacts: Contacts;

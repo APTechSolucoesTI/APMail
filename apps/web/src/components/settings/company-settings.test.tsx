@@ -137,7 +137,7 @@ it('saves only the settings from the chosen operational section', async () => {
   await waitFor(() =>
     expect(api).toHaveBeenCalledWith('/tenant', {
       method: 'PATCH',
-      body: { settings: { contact_mode: 'personal' } },
+      body: { settings: { contact_mode: 'personal', contacts_integrated_readonly: false } },
     }),
   );
 });

@@ -88,4 +88,16 @@ export type ContactDetail = ContactInput & {
   updated_at: string;
   created_by_name: string;
   updated_by_name: string;
+  /** Present when the contact mirrors a record of an external system. */
+  integration?: ContactIntegration | null;
+};
+export type ContactIntegration = {
+  source: string;
+  source_label: string;
+  external_id: string;
+  synced_at: string;
+  /** Addresses managed by the external system. */
+  emails: string[];
+  /** The company forbids changing integrated contacts in APMail. */
+  readonly: boolean;
 };

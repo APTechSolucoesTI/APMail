@@ -40,10 +40,13 @@ const accessSchema = z
       .default([])
       .transform((ids) => [...new Set(ids)]),
   })
-  .refine((value) => !value.permissions.length || value.user_ids.length > 0, {
-    message: 'Selecione ao menos um usuário autorizado.',
-    path: ['user_ids'],
-  })
+  .refine(
+    (value) => !value.permissions.some((p) => p !== 'contacts:write') || value.user_ids.length > 0,
+    {
+      message: 'Selecione ao menos um usuário autorizado.',
+      path: ['user_ids'],
+    },
+  )
   .refine(
     (value) =>
       !value.permissions.some((p) => p === 'messages:read' || p === 'attachments:download') ||

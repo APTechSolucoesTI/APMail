@@ -24,6 +24,8 @@ type Row = {
   company: string;
   scope: 'tenant' | 'personal';
   primary_email: string | null;
+  integration_label: string | null;
+  integration_readonly: boolean;
 };
 export const Route = createFileRoute('/_app/contacts')({
   validateSearch: listQuerySchema.extend({ contactId: z.uuid().optional() }),
@@ -98,7 +100,25 @@ function Contacts() {
         error={q.error}
         onRetry={() => void q.refetch()}
         columns={[
-          { id: 'name', header: 'Nome', hideable: false, sortable: true },
+          {
+            id: 'name',
+            header: 'Nome',
+            hideable: false,
+            sortable: true,
+            cell: (r) => (
+              <span className="inline-flex flex-wrap items-center gap-1.5">
+                {r.name}
+                {r.integration_label && (
+                  <span
+                    className="rounded-full bg-sky-100 px-2 py-0.5 text-xs font-medium text-sky-800 dark:bg-sky-950 dark:text-sky-200"
+                    title={'Contato integrado ao ' + r.integration_label}
+                  >
+                    {r.integration_label}
+                  </span>
+                )}
+              </span>
+            ),
+          },
           { id: 'nickname', header: 'Meu apelido', sortable: true },
           {
             id: 'scope',
@@ -131,12 +151,14 @@ function Contacts() {
             <Button
               variant="ghost"
               size="icon"
-              aria-label={(canEdit ? 'Editar ' : 'Visualizar ') + row.name}
+              aria-label={
+                (canEdit && !row.integration_readonly ? 'Editar ' : 'Visualizar ') + row.name
+              }
               onClick={() => setEditing(row.id)}
             >
-              {canEdit ? <Pencil /> : <Eye />}
+              {canEdit && !row.integration_readonly ? <Pencil /> : <Eye />}
             </Button>
-            {canDelete && (mayControl || row.scope === 'personal') && (
+            {canDelete && !row.integration_readonly && (mayControl || row.scope === 'personal') && (
               <ConfirmDialog
                 destructive
                 trigger={

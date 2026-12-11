@@ -52,7 +52,7 @@ export function ApiTokenAccess({
   );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const needsUsers = permissions.length > 0;
+  const needsUsers = permissions.some((p) => p !== 'contacts:write');
   const needsBoxes = permissions.some((p) => p === 'messages:read' || p === 'attachments:download');
   const visibleUsers = users.filter((user) =>
     `${user.full_name} ${user.email}`.toLowerCase().includes(search.toLowerCase()),
@@ -65,7 +65,11 @@ export function ApiTokenAccess({
     try {
       await api(`/integrations/api-tokens/${token.id}/access`, {
         method: 'PUT',
-        body: { permissions, user_ids: selected, mailbox_ids: needsBoxes ? boxes : [] },
+        body: {
+          permissions,
+          user_ids: needsUsers ? selected : [],
+          mailbox_ids: needsBoxes ? boxes : [],
+        },
       });
       await onSaved();
       onClose();

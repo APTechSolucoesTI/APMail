@@ -55,9 +55,9 @@ export function CompanySettings() {
     {
       title: 'Agenda de contatos',
       description:
-        'Escolha a visibilidade dos novos contatos. Os contatos existentes mantêm sua configuração.',
+        'Escolha a visibilidade dos novos contatos e se os contatos integrados podem ser alterados.',
       submitLabel: 'Salvar contatos',
-      schema: tenantSettingsSchema.pick({ contact_mode: true }),
+      schema: tenantSettingsSchema.pick({ contact_mode: true, contacts_integrated_readonly: true }),
       fields: [
         {
           name: 'settings.contact_mode',
@@ -67,6 +67,12 @@ export function CompanySettings() {
             { value: 'tenant', label: 'Global — compartilhados com a empresa' },
             { value: 'personal', label: 'Individual — privados por usuário' },
           ],
+        },
+        {
+          name: 'settings.contacts_integrated_readonly',
+          label: 'Usuários não podem alterar contatos integrados',
+          type: 'checkbox',
+          help: 'Contatos espelhados de outro sistema, como a Curciol, ficam somente para consulta. Os demais continuam editáveis.',
         },
       ],
     },
@@ -246,6 +252,7 @@ export function CompanySettings() {
                     defaults={{
                       settings: {
                         contact_mode: 'tenant',
+                        contacts_integrated_readonly: false,
                         overdue_queue_label: '',
                         archive_completed_after_days: 0,
                         default_sync_days: 90,

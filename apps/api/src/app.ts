@@ -71,6 +71,7 @@ import { registerReminderAlerts } from './modules/reminder-alerts.js';
 import { registerIntegrationTokens } from './modules/integration-tokens.js';
 import { registerIntegrationMessages } from './modules/integration-messages.js';
 import { registerIntegrationWebhooks } from './modules/integration-webhooks.js';
+import { registerContactIntegration } from './modules/contact-integration.js';
 import { ApiError, requireTenantAdmin } from './authz/context.js';
 
 export async function buildApp(config: ApiEnv = readEnv()) {
@@ -335,6 +336,7 @@ export async function buildApp(config: ApiEnv = readEnv()) {
   registerIntegrationTokens(app, resources);
   registerIntegrationMessages(app, resources);
   registerIntegrationWebhooks(app, resources);
+  registerContactIntegration(app, resources);
   app.addHook('onClose', async () => {
     io.local.disconnectSockets(true);
     await sockets.drain();

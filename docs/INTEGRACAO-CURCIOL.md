@@ -42,6 +42,28 @@ O parâmetro `email` identifica um **usuário cadastrado no APMail** e autorizad
 | GET    | `/api/integrations/threads/:threadId?email=...`                             | Mensagens da conversa com corpo                   |
 | GET    | `/api/integrations/messages/:messageId/attachments/:attachmentId?email=...` | Arquivo em stream                                 |
 
+## Contatos da Curciol
+
+A Curciol envia cada pessoa dos grupos escolhidos (padrão: Clientes) ao salvar o cadastro. O APMail mantém um contato da empresa espelhado, ligado pela origem `curciol` e pelo id da pessoa. A chave precisa da autorização `contacts:write` ("Sincronizar contatos"), que dispensa usuários vinculados.
+
+| Método | Rota                                           | Finalidade                                               |
+| ------ | ---------------------------------------------- | -------------------------------------------------------- |
+| PUT    | `/api/integrations/contacts/curciol/:pessoaId` | Cria, vincula ou atualiza o contato                      |
+| DELETE | `/api/integrations/contacts/curciol/:pessoaId` | Desvincula; o contato continua no APMail, editável       |
+| GET    | `/api/integrations/contacts/curciol/:pessoaId` | Situação atual do contato vinculado                      |
+| POST   | `/api/integrations/contacts/curciol`           | Lote de até 50 itens (`items[]`, com `deleted` opcional) |
+
+Corpo do PUT: `{ source_label, name, company?, emails: [{ email, label, is_primary }], phones: [{ number, label, is_primary }] }`. A resposta traz `status` (`created`, `linked`, `updated`, `unchanged`, `skipped`, `unlinked`, `not_found` ou `error`), `contactId`, `conflicts` e `ignored`.
+
+Regras:
+
+- Repetir o mesmo conteúdo não altera nada (`unchanged`).
+- Um contato avulso da empresa com o e-mail principal é vinculado em vez de duplicado.
+- E-mail que já pertence a outro contato fica de fora e volta em `conflicts`. A exceção é o e-mail principal desta pessoa, que é tomado de outro contato integrado onde era secundário.
+- E-mails e telefones digitados no APMail são preservados; somente os que vieram da Curciol são substituídos.
+- Contatos avulsos nunca são excluídos.
+- Com a preferência da empresa "Usuários não podem alterar contatos integrados", esses contatos ficam somente leitura na agenda (o apelido continua editável).
+
 ## Notificações por caixa
 
 ```bash
